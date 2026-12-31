@@ -458,10 +458,10 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t("Elige el canal, grupo o contacto donde ver y " +
-                            guardar tus archivos. El principal guarda " +
+                            "guardar tus archivos. El principal guarda " +
                             "wdcat.bin y wdcat.json al sincronizar.",
                            "Choose the channel, group or contact to view " +
-                            and store files. The primary stores " +
+                            "and store files. The primary stores " +
                             "wdcat.bin and wdcat.json on sync."),
                         fontSize = 13.sp, color = Muted)
                     MenuItem((if (activeChat == 0L) "✓ " else "") +
