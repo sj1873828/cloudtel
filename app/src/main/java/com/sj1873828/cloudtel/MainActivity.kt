@@ -102,7 +102,7 @@ private fun Root() {
     var crash by remember { mutableStateOf(CrashLog.last(ctx)) }
 
     fun toast(m: String) { Toast.makeText(ctx, m, Toast.LENGTH_LONG).show() }
-    fun run(label: String, publish: Boolean = false, block: () -> String) {
+    fun run(label: String, publish: Boolean = false, block: suspend () -> String) {
         if (busy) return
         busy = true; status = label
         scope.launch {
@@ -184,7 +184,7 @@ private fun Root() {
 private fun FilesScreen(
     catalog: Catalog, currentId: String, setCurrent: (String) -> Unit,
     showTrash: Boolean, setTrash: (Boolean) -> Unit, refresh: Int, busy: Boolean,
-    run: (String, Boolean, () -> String) -> Unit, setStatus: (String) -> Unit
+    run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -497,7 +497,7 @@ private fun FilesScreen(
                     if (!n.isDir && !n.trashed) {
                         MenuItem("⬇️ " + t("Descargar a Descargas", "Download to Downloads")) {
                             menuFor = null
-                            run(t("Descargando…", "Downloading…")) {
+                            run(t("Descargando…", "Downloading…"), false) {
                                 val dir = Environment.getExternalStoragePublicDirectory(
                                     Environment.DIRECTORY_DOWNLOADS)
                                 val out = File(dir, n.name)
@@ -508,7 +508,7 @@ private fun FilesScreen(
                         }
                         MenuItem("📂 " + t("Abrir", "Open")) {
                             menuFor = null
-                            run(t("Descargando…", "Downloading…")) {
+                            run(t("Descargando…", "Downloading…"), false) {
                                 val out = File(File(ctx.cacheDir, "open").apply { mkdirs() }, n.name)
                                 Service.download(ctx, n, out) { s -> setStatus(s) }
                                 val uri = FileProvider.getUriForFile(ctx,
@@ -523,7 +523,7 @@ private fun FilesScreen(
                         }
                         MenuItem("↗️ " + t("Compartir", "Share")) {
                             menuFor = null
-                            run(t("Descargando…", "Downloading…")) {
+                            run(t("Descargando…", "Downloading…"), false) {
                                 val out = File(File(ctx.cacheDir, "open").apply { mkdirs() }, n.name)
                                 Service.download(ctx, n, out) { s -> setStatus(s) }
                                 val uri = FileProvider.getUriForFile(ctx,
@@ -600,7 +600,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
     var encPass by remember { mutableStateOf(Store.secret(ctx, "encryption_password")) }
     var chunk by remember { mutableStateOf(Service.chunkMb(ctx).toString()) }
     var rotation by remember { mutableStateOf(Store.getBool(ctx, "rotation", false)) }
-    var chats by remember { mutableStateOf(Store.chats(ctx)) }
+    var chats by remember { mutableStateOf<List<TgChat>>(Store.chats(ctx)) }
     var available by remember { mutableStateOf<List<TgChat>>(emptyList()) }
     var authTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
