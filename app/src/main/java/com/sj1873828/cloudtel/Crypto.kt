@@ -1,0 +1,118 @@
+package com.sj1873828.cloudtel
+
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+object Crypto {
+    private const val ITER = 120_000
+    private val AAD1 = "wdFotos-telegram-v1".toByteArray()
+    private val rnd = SecureRandom()
+
+    fun key(password: String, salt: ByteArray): SecretKeySpec {
+        var u = hmac(password.toByteArray(Charsets.UTF_8), salt + byteArrayOf(0, 0, 0, 1))
+        val out = u.copyOf()
+        repeat(ITER - 1) {
+            u = hmac(password.toByteArray(Charsets.UTF_8), u)
+            for (i in out.indices) out[i] = (out[i].toInt() xor u[i].toInt()).toByte()
+        }
+        return SecretKeySpec(out, "AES")
+    }
+
+    private fun hmac(key: ByteArray, data: ByteArray): ByteArray {
+        val m = Mac.getInstance("HmacSHA256")
+        m.init(SecretKeySpec(key, "HmacSHA256"))
+        return m.doFinal(data)
+    }
+
+    fun isWdf1(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDF1"
+
+    class Encrypt1OutputStream(private val out: OutputStream, password: String) : OutputStream() {
+        private val cipher: Cipher
+        private var finished = false
+        init {
+            val salt = ByteArray(16).also(rnd::nextBytes)
+            val nonce = ByteArray(12).also(rnd::nextBytes)
+            cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key(password, salt), GCMParameterSpec(128, nonce))
+            cipher.updateAAD(AAD1)
+            out.write("WDF1".toByteArray()); out.write(salt); out.write(nonce)
+        }
+        override fun write(b: Int) { write(byteArrayOf(b.toByte())) }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            val enc = cipher.update(b, off, len)
+            if (enc != null && enc.isNotEmpty()) out.write(enc)
+        }
+        override fun flush() { out.flush() }
+        fun finish() {
+            if (finished) return; finished = true
+            val tail = cipher.doFinal()
+            if (tail.isNotEmpty()) out.write(tail)
+            out.flush()
+        }
+        override fun close() { finish(); out.close() }
+    }
+
+    class Decrypt1InputStream(private val input: InputStream, password: String) : InputStream() {
+        private val cipher: Cipher
+        private var plain = ByteArray(0)
+        private var pos = 0
+        private var ended = false
+        init {
+            val head = ByteArray(32); var read = 0
+            while (read < 32) {
+                val n = input.read(head, read, 32 - read)
+                require(n > 0) { "No es un archivo cifrado WDF1" }; read += n
+            }
+            require(isWdf1(head)) { "No es un archivo cifrado WDF1" }
+            cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(password, head.copyOfRange(4, 20)),
+                GCMParameterSpec(128, head.copyOfRange(20, 32)))
+            cipher.updateAAD(AAD1)
+        }
+        private fun fill(): Boolean {
+            if (pos < plain.size) return true
+            if (ended) return false
+            val buf = ByteArray(64 * 1024)
+            val n = input.read(buf)
+            plain = if (n < 0) { ended = true; cipher.doFinal() }
+                    else cipher.update(buf, 0, n) ?: ByteArray(0)
+            pos = 0
+            return plain.isNotEmpty() || fill()
+        }
+        override fun read(): Int = if (!fill()) -1 else plain[pos++].toInt() and 255
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (!fill()) return -1
+            val n = minOf(len, plain.size - pos)
+            plain.copyInto(b, off, pos, pos + n); pos += n
+            return n
+        }
+        override fun close() { input.close() }
+    }
+
+    fun wdcatDecodeFile(file: File, password: String): String {
+        file.inputStream().buffered().use { input ->
+            val head = ByteArray(8); var read = 0
+            while (read < 8) {
+                val n = input.read(head, read, 8 - read)
+                require(n > 0) { "No es wdcat.bin" }; read += n
+            }
+            require(String(head, 0, 5) == "WDCAT") { "No es wdcat.bin" }
+            val plain = Decrypt1InputStream(input, password)
+            val out = StringBuilder()
+            val reader = plain.bufferedReader(Charsets.UTF_8)
+            val buf = CharArray(16384)
+            while (true) {
+                val n = reader.read(buf); if (n < 0) break
+                out.append(buf, 0, n)
+            }
+            return out.toString()
+        }
+    }
+}
