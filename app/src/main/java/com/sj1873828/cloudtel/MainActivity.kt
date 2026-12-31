@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -107,7 +114,7 @@ private fun relDate(ts: Long): String {
     }
 }
 private fun chatIcon(kind: String) = when (kind) {
-    "grupo" -> "👥"; "contacto" -> "👤"; else -> "📢" }
+    "grupo" -> "group"; "contacto" -> "person"; else -> "channel" }
 private fun belongsTo(catalog: Catalog, n: Node, chatId: Long): Boolean {
     if (chatId == 0L) return true
     if (n.sourceChatId == chatId) return true
@@ -124,12 +131,113 @@ private fun belongsTo(catalog: Catalog, n: Node, chatId: Long): Boolean {
     }
     return false
 }
+
+// Iconos estilo iOS / SF Symbols: trazo fino redondeado dibujado en Compose.
+@Composable
+private fun SfIcon(kind: String, tint: Color = Blue, size: Int = 24) {
+    Canvas(Modifier.size(size.dp)) {
+        val w = this.size.width; val h = this.size.height
+        val sw = w * 0.085f
+        val st = Stroke(sw, cap = StrokeCap.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, Offset(w * x1, h * y1), Offset(w * x2, h * y2), sw, StrokeCap.Round)
+        fun circle(cx: Float, cy: Float, r: Float, fill: Boolean = false) =
+            if (fill) drawCircle(tint, w * r, Offset(w * cx, h * cy))
+            else drawCircle(tint, w * r, Offset(w * cx, h * cy), style = st)
+        fun rrect(x: Float, y: Float, rw: Float, rh: Float, rad: Float, fill: Boolean = false) =
+            if (fill) drawRoundRect(tint, Offset(w * x, h * y), Size(w * rw, h * rh),
+                CornerRadius(w * rad, w * rad))
+            else drawRoundRect(tint, Offset(w * x, h * y), Size(w * rw, h * rh),
+                CornerRadius(w * rad, w * rad), style = st)
+        fun path(close: Boolean = false, fill: Boolean = false, block: Path.() -> Unit) {
+            val pa = Path(); pa.block(); if (close) pa.close()
+            if (fill) drawPath(pa, tint) else drawPath(pa, tint, style = st)
+        }
+        when (kind) {
+            "home" -> { path { moveTo(w*.18f,h*.48f); lineTo(w*.5f,h*.18f); lineTo(w*.82f,h*.48f) }
+                path { moveTo(w*.28f,h*.42f); lineTo(w*.28f,h*.82f); lineTo(w*.72f,h*.82f); lineTo(w*.72f,h*.42f) } }
+            "folder" -> path(close = true) { moveTo(w*.14f,h*.30f); lineTo(w*.42f,h*.30f)
+                lineTo(w*.52f,h*.42f); lineTo(w*.86f,h*.42f); lineTo(w*.86f,h*.78f)
+                lineTo(w*.14f,h*.78f) }
+            "star" -> path(close = true) { for (i in 0..9) {
+                    val ang = -Math.PI/2 + i * Math.PI/5
+                    val r = if (i % 2 == 0) .36 else .16
+                    val x = w*(.5 + r*Math.cos(ang)).toFloat()
+                    val y = h*(.52 + r*Math.sin(ang)).toFloat()
+                    if (i == 0) moveTo(x,y) else lineTo(x,y) } }
+            "person" -> { circle(.5f,.34f,.17f)
+                path { moveTo(w*.22f,h*.86f); quadraticTo(w*.5f,h*.52f,w*.78f,h*.86f) } }
+            "group" -> { circle(.38f,.36f,.15f); circle(.68f,.40f,.12f)
+                path { moveTo(w*.14f,h*.84f); quadraticTo(w*.38f,h*.56f,w*.62f,h*.84f) }
+                path { moveTo(w*.62f,h*.84f); quadraticTo(w*.72f,h*.62f,w*.88f,h*.84f) } }
+            "channel" -> { path(close = true) { moveTo(w*.16f,h*.44f); lineTo(w*.62f,h*.26f)
+                    lineTo(w*.62f,h*.74f); lineTo(w*.16f,h*.60f) }
+                line(.30f,.62f,.36f,.86f); path { moveTo(w*.74f,h*.38f)
+                    quadraticTo(w*.86f,h*.5f,w*.74f,h*.62f) } }
+            "search" -> { circle(.44f,.44f,.26f); line(.63f,.63f,.84f,.84f) }
+            "plus" -> { line(.5f,.22f,.5f,.78f); line(.22f,.5f,.78f,.5f) }
+            "dots" -> { circle(.5f,.24f,.055f,true); circle(.5f,.5f,.055f,true); circle(.5f,.76f,.055f,true) }
+            "chevron" -> path { moveTo(w*.38f,h*.24f); lineTo(w*.64f,h*.5f); lineTo(w*.38f,h*.76f) }
+            "chevdown" -> path { moveTo(w*.24f,h*.38f); lineTo(w*.5f,h*.64f); lineTo(w*.76f,h*.38f) }
+            "cloud" -> { circle(.38f,.58f,.20f); circle(.58f,.46f,.24f)
+                line(.20f,.74f,.82f,.74f) }
+            "doc" -> { rrect(.26f,.14f,.48f,.72f,.08f); line(.38f,.38f,.62f,.38f); line(.38f,.52f,.62f,.52f) }
+            "image" -> { rrect(.16f,.20f,.68f,.60f,.10f); circle(.36f,.40f,.07f,true)
+                path { moveTo(w*.20f,h*.74f); lineTo(w*.44f,h*.52f); lineTo(w*.60f,h*.66f)
+                    lineTo(w*.70f,h*.58f); lineTo(w*.82f,h*.72f) } }
+            "video" -> { rrect(.14f,.26f,.56f,.48f,.10f)
+                path(close = true) { moveTo(w*.70f,h*.44f); lineTo(w*.88f,h*.32f)
+                    lineTo(w*.88f,h*.68f); lineTo(w*.70f,h*.56f) } }
+            "audio" -> { line(.62f,.18f,.62f,.68f); line(.62f,.18f,.84f,.26f)
+                circle(.50f,.72f,.13f); circle(.72f,.80f,.13f) }
+            "pdf" -> { rrect(.26f,.14f,.48f,.72f,.08f); line(.38f,.62f,.62f,.62f); line(.38f,.74f,.56f,.74f) }
+            "sheet" -> { rrect(.20f,.16f,.60f,.68f,.08f); line(.20f,.38f,.80f,.38f)
+                line(.20f,.60f,.80f,.60f); line(.50f,.16f,.50f,.84f) }
+            "archive" -> { rrect(.18f,.24f,.64f,.56f,.08f); line(.18f,.42f,.82f,.42f); line(.42f,.58f,.58f,.58f) }
+            "share" -> { line(.5f,.62f,.5f,.16f)
+                path { moveTo(w*.34f,h*.32f); lineTo(w*.5f,h*.16f); lineTo(w*.66f,h*.32f) }
+                path { moveTo(w*.24f,h*.52f); lineTo(w*.24f,h*.84f); lineTo(w*.76f,h*.84f); lineTo(w*.76f,h*.52f) } }
+            "trash" -> { line(.20f,.28f,.80f,.28f); line(.42f,.28f,.42f,.18f); line(.58f,.28f,.58f,.18f)
+                path { moveTo(w*.28f,h*.28f); lineTo(w*.34f,h*.84f); lineTo(w*.66f,h*.84f); lineTo(w*.72f,h*.28f) } }
+            "lock" -> { rrect(.24f,.44f,.52f,.40f,.10f)
+                path { moveTo(w*.36f,h*.44f); quadraticTo(w*.5f,h*.14f,w*.64f,h*.44f) }
+                circle(.5f,.64f,.055f,true) }
+            "sync" -> { drawArc(tint, -40f, 260f, false, Offset(w*.20f,h*.20f),
+                    Size(w*.60f,h*.60f), style = st)
+                path { moveTo(w*.78f,h*.16f); lineTo(w*.82f,h*.36f); lineTo(w*.62f,h*.32f) } }
+            "list" -> { line(.30f,.30f,.82f,.30f); line(.30f,.5f,.82f,.5f); line(.30f,.70f,.82f,.70f)
+                circle(.18f,.30f,.04f,true); circle(.18f,.5f,.04f,true); circle(.18f,.70f,.04f,true) }
+            "grid" -> { rrect(.18f,.18f,.28f,.28f,.07f); rrect(.54f,.18f,.28f,.28f,.07f)
+                rrect(.18f,.54f,.28f,.28f,.07f); rrect(.54f,.54f,.28f,.28f,.07f) }
+            "clock" -> { circle(.5f,.5f,.34f); line(.5f,.5f,.5f,.32f); line(.5f,.5f,.66f,.58f) }
+            "check" -> path { moveTo(w*.22f,h*.54f); lineTo(w*.42f,h*.74f); lineTo(w*.80f,h*.28f) }
+            else -> circle(.5f,.5f,.30f)
+        }
+    }
+}
+private fun kindFor(n: Node): String {
+    if (n.isDir) return "folder"
+    return when (extOf(n)) {
+        "jpg","jpeg","png","gif","webp","bmp","heic" -> "image"
+        "mp4","mkv","avi","mov","webm" -> "video"
+        "mp3","flac","ogg","wav","m4a" -> "audio"
+        "pdf" -> "pdf"
+        "zip","rar","7z","tar","gz" -> "archive"
+        "xls","xlsx","csv","ods" -> "sheet"
+        else -> "doc"
+    }
+}
 @Composable
 private fun CloudLogo(size: Int = 44) {
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
-        Text("☁️", fontSize = (size * 0.72).sp)
-        Text("☁️", fontSize = (size * 0.45).sp, color = Lilac,
-            modifier = Modifier.align(Alignment.BottomEnd))
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width; val h = this.size.height
+            drawCircle(Blue, w * .30f, Offset(w * .40f, h * .58f))
+            drawCircle(Blue, w * .24f, Offset(w * .62f, h * .50f))
+            drawRoundRect(Blue, Offset(w * .14f, h * .56f), Size(w * .68f, h * .30f),
+                CornerRadius(w * .15f, w * .15f))
+            drawCircle(Lilac.copy(alpha = .75f), w * .20f, Offset(w * .72f, h * .68f))
+        }
     }
 }
 @Composable
@@ -145,25 +253,9 @@ private fun NodeIcon(n: Node, size: Int = 52) {
     }
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(bg),
         contentAlignment = Alignment.Center) {
-        Text(iconFor(n), fontSize = (size * 0.5).sp)
+        SfIcon(kindFor(n), Color.White, (size * 0.58).toInt())
     }
 }
-private fun iconFor(n: Node): String {
-    if (n.isDir) return "📁"
-    val ext = n.name.substringAfterLast('.', "").lowercase()
-    return when (ext) {
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "🖼️"
-        "mp4", "mkv", "avi", "mov", "webm" -> "🎬"
-        "mp3", "flac", "ogg", "wav", "m4a" -> "🎵"
-        "pdf" -> "📕"
-        "zip", "rar", "7z", "tar", "gz" -> "🗜️"
-        "doc", "docx", "odt", "txt", "md" -> "📄"
-        "xls", "xlsx", "csv" -> "📊"
-        "apk" -> "🤖"
-        else -> "📄"
-    }
-}
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -272,7 +364,7 @@ private fun Root() {
                         modifier = Modifier.padding(vertical = 12.dp)) {
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                             .background(LilacBg), contentAlignment = Alignment.Center) {
-                            Text("👤", fontSize = 22.sp) }
+                            SfIcon("person", Lilac, 24) }
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(t("Perfil", "Profile"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
@@ -307,15 +399,15 @@ private fun Root() {
             .background(Color.White.copy(alpha = 0.94f))
             .navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
             for ((id, icon, label) in listOf(
-                Triple("home", "🏠", t("Inicio", "Home")),
-                Triple("files", "📁", t("Archivos", "Files")),
-                Triple("fav", "⭐", t("Favoritos", "Favorites")),
-                Triple("settings", "👤", t("Perfil", "Profile")))) {
+                Triple("home", "home", t("Inicio", "Home")),
+                Triple("files", "folder", t("Archivos", "Files")),
+                Triple("fav", "star", t("Favoritos", "Favorites")),
+                Triple("settings", "person", t("Perfil", "Profile")))) {
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .clickable { screen = id; if (id == "files") showTrash = false }
                     .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(icon, fontSize = 22.sp)
+                    SfIcon(icon, if (screen == id) Blue else Muted, 25)
                     Text(label, fontSize = 11.sp,
                         color = if (screen == id) Blue else Muted,
                         fontWeight = if (screen == id) FontWeight.Bold
@@ -342,11 +434,11 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
             Column(Modifier.weight(1f)) {
                 Text(t("Almacenamiento activo", "Active storage"),
                     fontSize = 12.sp, color = Muted)
-                Text(if (active == null) t("☁️ Todos los almacenamientos",
-                        "☁️ All storages")
-                     else chatIcon(active.kind) + " " + active.displayName +
+                Text(if (active == null) t("Todos los almacenamientos",
+                        "All storages")
+                     else active.displayName +
                         " · " + active.kind +
-                        if (active.chatId == primary) " · ⭐ " +
+                        if (active.chatId == primary) " · " +
                             t("principal", "primary") else "",
                     fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -357,7 +449,7 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
                             "You see this storage and uploads go to it"),
                     fontSize = 12.sp, color = Muted)
             }
-            Text("⌄", fontSize = 22.sp, color = Blue)
+            SfIcon("chevdown", Blue, 20)
         }
     }
     if (open) {
@@ -366,20 +458,20 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t("Elige el canal, grupo o contacto donde ver y " +
-                            "guardar tus archivos. El principal ⭐ guarda " +
+                            guardar tus archivos. El principal guarda " +
                             "wdcat.bin y wdcat.json al sincronizar.",
                            "Choose the channel, group or contact to view " +
-                            "and store files. The primary ⭐ stores " +
+                            and store files. The primary stores " +
                             "wdcat.bin and wdcat.json on sync."),
                         fontSize = 13.sp, color = Muted)
-                    MenuItem((if (activeChat == 0L) "✓ " else "") + "☁️ " +
+                    MenuItem((if (activeChat == 0L) "✓ " else "") +
                         t("Todos los almacenamientos", "All storages")) {
                         selectStorage(0); open = false }
                     for (ch in chats) {
                         MenuItem((if (activeChat == ch.chatId) "✓ " else "") +
-                            chatIcon(ch.kind) + " " + ch.displayName + " · " +
+                            ch.displayName + " · " +
                             ch.kind +
-                            (if (ch.chatId == primary) " · ⭐ " +
+                            (if (ch.chatId == primary) " · " +
                                 t("principal", "primary") else "")) {
                             selectStorage(ch.chatId); open = false }
                     }
@@ -452,8 +544,7 @@ private fun HomeScreen(
                     Text(if (activeName == null)
                             t("Tus archivos, siempre contigo",
                               "Your files, always with you")
-                         else chatIcon(activeName.kind) + " " +
-                            activeName.kind.replaceFirstChar { it.uppercase() } +
+                         else activeName.kind.replaceFirstChar { it.uppercase() } +
                             " · " + t("Tus archivos, siempre contigo",
                                       "Your files, always with you"),
                         color = Muted, maxLines = 1,
@@ -462,13 +553,12 @@ private fun HomeScreen(
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                     .background(Color(0xFFE3EEFD)).clickable { plusMenu = true },
                     contentAlignment = Alignment.Center) {
-                    Text("＋", fontSize = 24.sp, color = Blue,
-                        fontWeight = FontWeight.Bold) }
+                    SfIcon("plus", Blue, 22) }
             }
         }
         item {
             OutlinedTextField(query, setQuery, singleLine = true,
-                placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
+                placeholder = { Text(t("Buscar archivos, carpetas...",
                     "Search files, folders...")) },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -512,13 +602,13 @@ private fun HomeScreen(
                         else n.size), color = Muted, fontSize = 13.sp)
                     Text(relDate(n.modifiedAt), color = Muted, fontSize = 13.sp)
                 }
-                Text("⋮", color = Muted, fontSize = 20.sp)
+                SfIcon("dots", Muted, 20)
             }
         }
         item {
             TextButton(onClick = { sync() }, enabled = !busy) {
-                Text("⟳ " + t("Sincronizar wdcat cifrado del principal ⭐",
-                    "Sync primary ⭐ encrypted wdcat"), color = Blue) }
+                Text(t("Sincronizar wdcat cifrado del principal",
+                    "Sync primary encrypted wdcat"), color = Blue) }
         }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
@@ -535,7 +625,7 @@ private fun HomeScreen(
                             "anywhere, encrypted on Telegram."),
                         color = Muted, fontSize = 13.sp)
                 }
-                Text("›", fontSize = 24.sp, color = Lilac)
+                SfIcon("chevron", Lilac, 20)
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -673,7 +763,7 @@ private fun FilesScreen(
             modifier = Modifier.padding(top = 14.dp)) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                 .background(LilacBg), contentAlignment = Alignment.Center) {
-                Text("👤", fontSize = 22.sp) }
+                SfIcon("person", Lilac, 24) }
             Spacer(Modifier.width(12.dp))
             Text(if (onlyFavorites) t("Favoritos", "Favorites")
                  else t("Archivos", "Files"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
@@ -683,16 +773,16 @@ private fun FilesScreen(
                 .background(Color(0xFFE3EEFD))
                 .clickable { query = if (query.isEmpty()) " " else "" },
                 contentAlignment = Alignment.Center) {
-                Text("🔍", fontSize = 20.sp) }
+                SfIcon("search", Blue, 21) }
         }
         Spacer(Modifier.height(8.dp))
         StorageSelector(catalog, activeChat, selectStorage, refresh)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🏠", fontSize = 18.sp)
+            SfIcon("home", Muted, 19)
             TextButton(onClick = { setTrash(false); setCurrent("root") }) {
                 Text(t("Mi unidad", "My drive"), color = Muted) }
-            if (showTrash) Text("› 🗑️ " + t("Papelera", "Trash"), color = Ink)
+            if (showTrash) Text("› " + t("Papelera", "Trash"), color = Ink)
             else for (n in pathOf(currentId)) {
                 Text("›", color = Muted)
                 TextButton(onClick = { setCurrent(n.id) }) {
@@ -700,7 +790,7 @@ private fun FilesScreen(
             }
         }
         OutlinedTextField(query.trimStart(), { query = it }, singleLine = true,
-            placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
+            placeholder = { Text(t("Buscar archivos, carpetas...",
                 "Search files, folders...")) },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -713,15 +803,14 @@ private fun FilesScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clip(RoundedCornerShape(22.dp))
                 .background(IosSearch).padding(4.dp)) {
-                for ((isGrid, icon) in listOf(false to "☰", true to "▦")) {
+                for ((isGrid, icon) in listOf(false to "list", true to "grid")) {
                     Box(Modifier.clip(RoundedCornerShape(18.dp))
                         .background(if (grid == isGrid) Color.White
                                     else Color.Transparent)
                         .clickable { grid = isGrid
                             Store.putBool(ctx, "grid", grid) }
                         .padding(horizontal = 16.dp, vertical = 7.dp)) {
-                        Text(icon, color = if (grid == isGrid) Blue else Muted,
-                            fontSize = 17.sp) }
+                        SfIcon(icon, if (grid == isGrid) Blue else Muted, 19) }
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -731,7 +820,7 @@ private fun FilesScreen(
                         else -> "date" }
                     Store.put(ctx, "sort", sort)
                 }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text("◷ " + when (sort) {
+                Text(when (sort) {
                     "date" -> t("Recientes", "Recent")
                     "size" -> t("Tamaño", "Size")
                     else -> t("Nombre", "Name") } + " ⌄", color = Ink) }
@@ -741,15 +830,15 @@ private fun FilesScreen(
             Button(onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                 enabled = !busy, shape = RoundedCornerShape(22.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
-                Text("⬆️ " + t("Subir", "Upload")) }
+                Text(t("Subir", "Upload")) }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { newFolder = true },
                 shape = RoundedCornerShape(22.dp)) {
-                Text("📁＋ " + t("Carpeta", "Folder"), color = Blue) }
+                Text(t("Carpeta", "Folder"), color = Blue) }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { setTrash(!showTrash) },
                 shape = RoundedCornerShape(22.dp)) {
-                Text("🗑️ " + t("Papelera", "Trash"), color = Blue) }
+                Text(t("Papelera", "Trash"), color = Blue) }
         }
         if (selecting) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${selected.size} " + t("seleccionado(s)", "selected"),
@@ -834,7 +923,7 @@ private fun FilesScreen(
                                     relDate(n.modifiedAt),
                                 fontSize = 13.sp, color = Muted)
                         }
-                        TextButton(onClick = { menuFor = n }) { Text("⋮", color = Muted, fontSize = 20.sp) }
+                        TextButton(onClick = { menuFor = n }) { SfIcon("dots", Muted, 20) }
                     }
                     HorizontalDivider(color = IosSep, thickness = 0.5.dp,
                         modifier = Modifier.padding(start = 80.dp))
@@ -902,7 +991,7 @@ private fun FilesScreen(
                             moveFor = null; selecting = false; selected.clear()
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Movido a Mi nube", "Moved to My cloud") }
-                        }) { Text("🏠 " + t("Mi nube", "My cloud")) }
+                        }) { Text(t("Mi nube", "My cloud")) }
                     }
                     items(dests, key = { it.id }) { d ->
                         TextButton(onClick = {
@@ -911,7 +1000,7 @@ private fun FilesScreen(
                             moveFor = null; selecting = false; selected.clear()
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Movido a ${d.name}", "Moved to ${d.name}") }
-                        }) { Text("📁 " + pathOf(d.id).joinToString(" / ") { it.name }) }
+                        }) { Text(pathOf(d.id).joinToString(" / ") { it.name }) }
                     }
                 }
             },
@@ -943,7 +1032,7 @@ private fun FilesScreen(
     }
     menuFor?.let { n ->
         AlertDialog(onDismissRequest = { menuFor = null },
-            title = { Text(iconFor(n) + " " + n.name, maxLines = 2,
+            title = { Text(n.name, maxLines = 2,
                 overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -1032,8 +1121,10 @@ private fun FilesScreen(
 
 @Composable
 private fun MenuItem(label: String, onClick: () -> Unit) {
+    val clean = label.trimStart { !it.isLetterOrDigit() && it != '✓' && it != '★' && it != '☆' }
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.fillMaxWidth()) }
+        Text(clean, modifier = Modifier.weight(1f), color = Ink)
+        SfIcon("chevron", Muted, 16) }
 }
 
 private fun Modifier.horizontalScrollSafe(): Modifier = this
@@ -1163,7 +1254,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             saveSettings(); setStatus(t("Ajustes guardados", "Settings saved"))
             Toast.makeText(ctx, t("Ajustes guardados", "Settings saved"),
                 Toast.LENGTH_SHORT).show()
-        }) { Text("💾 " + t("Guardar ajustes", "Save settings")) }
+        }) { Text(t("Guardar ajustes", "Save settings")) }
 
         Spacer(Modifier.height(18.dp))
         Text(t("Almacenamiento: canales, grupos y contactos", "Storage: channels, groups and contacts"), fontSize = 20.sp,
@@ -1178,7 +1269,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         for ((i, ch) in chats.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()) {
-                Text((if (i == 0) "⭐ " else when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 "; else -> "📢 " }) + ch.displayName + " · " + ch.kind,
+                Text((if (i == 0) "★ " else "") + ch.displayName + " · " + ch.kind,
                     color = Ink, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (i > 0) TextButton(onClick = {
@@ -1209,8 +1300,8 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             "Add channel / group / contact")) }
         if (available.isNotEmpty()) {
             OutlinedTextField(chatFilter, { chatFilter = it },
-                label = { Text(t("🔍 Filtrar canales, grupos y contactos",
-                    "🔍 Filter channels, groups and contacts")) },
+                label = { Text(t("Filtrar canales, grupos y contactos",
+                    "Filter channels, groups and contacts")) },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             val shown = available.filter { a ->
                 chats.none { it.chatId == a.chatId } &&
@@ -1221,8 +1312,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                     modifier = Modifier.fillMaxWidth()) {
                     Checkbox(chatSel.contains(ch.chatId), { on ->
                         chatSel = if (on) chatSel + ch.chatId else chatSel - ch.chatId })
-                    Text(when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 ";
-                        else -> "📢 " } + ch.title + " · " + ch.kind,
+                    Text(ch.title + " · " + ch.kind,
                         color = Ink, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1249,7 +1339,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         }
         Spacer(Modifier.height(14.dp))
         Button(onClick = { saveSettings(); sync() }, enabled = !busy) {
-            Text("⟳ " + t("Sincronizar catálogo (wdcat)", "Sync catalog (wdcat)")) }
+            Text(t("Sincronizar catálogo (wdcat)", "Sync catalog (wdcat)")) }
         Text("${catalog.nodes.size} " + t("elementos en el catálogo",
             "items in catalog"), color = Muted, fontSize = 13.sp)
 
@@ -1271,13 +1361,13 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                 exportSel = chats.map { it.chatId }.toSet()
                 exportPass = ""; showExport = true
             }, enabled = !busy) {
-                Text("⬆ " + t("Exportar copia", "Export backup")) }
+                Text(t("Exportar copia", "Export backup")) }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = {
                 importPass = ""
                 importLauncher.launch(arrayOf("*/*"))
             }, enabled = !busy) {
-                Text("⬇ " + t("Importar copia", "Import backup")) }
+                Text(t("Importar copia", "Import backup")) }
         }
         Spacer(Modifier.height(30.dp))
     }
