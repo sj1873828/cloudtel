@@ -2,7 +2,7 @@
 
 Nube personal de archivos sobre Telegram, estilo Nextcloud/Dropbox/Google Drive,
 extraída de mediatel (Android). Los archivos se guardan troceados y cifrados
-en uno o varios canales/grupos de Telegram; en la app se ven carpetas,
+en uno o varios canales, grupos o contactos de Telegram; en la app se ven carpetas,
 subcarpetas y archivos como en una nube normal.
 
 ## Cómo funciona
@@ -88,18 +88,40 @@ En Ajustes, **Exportar copia** e **Importar copia**, igual que mediatel:
   selector del sistema. Al terminar verifica la copia descifrándola
   y dice cuántos canales, carpetas y archivos lleva.
 - Importar elige el archivo, pide su contraseña, valida primero
-  (si la contraseña no es o no es una copia cloudtel, no se toca
-  nada) y restaura configuración, canales, catálogo y sesión.
+  (si la contraseña no es, no se toca nada) y restaura
+  configuración, canales, catálogo y sesión. **Acepta copias
+  `.cloudtel`, `.mediatel` y `.wdfotos`** con la misma contraseña.
 - Formato: mismo contenedor que mediatel, zip cifrado entero con
   **WDF1** (AES-256-GCM, PBKDF2 120.000) en streaming, con
-  `meta.json` (ajustes, canales y secretos), `cloudtel_catalog.json`
-  (estructura de carpetas/archivos, mismo JSON del wdcat) y
-  `tdlib/**` (sesión de Telegram).
-- Compatibilidad: el contenedor y el cifrado son los de mediatel,
-  pero **una copia .cloudtel no se importa en mediatel ni una
-  .mediatel se importa en cloudtel**: los datos difieren (catálogo
-  de carpetas frente a histórico multimedia) y cada app rechaza
-  la copia de la otra con un mensaje claro.
+  `meta.json` (ajustes, canales y secretos, con
+  `mediatel_channels` y claves wdFotos), `cloudtel_catalog.json`
+  (estructura de carpetas/archivos, mismo JSON del wdcat),
+  `wdfotos_telegram.json` (histórico en formato mediatel/wdfotos
+  generado desde el catálogo) y `tdlib/**` (sesión).
+- Compatibilidad 100 % con mediatel/wdfotos al importar: todos
+  los canales de la copia pasan a almacenamientos de cloudtel y
+  cada uno aparece además como carpeta con sus archivos
+  (título, tamaño, fecha, trozos con chat/mensaje, cifrado
+  WDF1/WDF2 o claro, contraseña por canal y portada), descargables
+  desde cloudtel. Lo que no tiene equivalente (listas, favoritos
+  multimedia, etiquetas, posición, grupo/portada manual…) se
+  conserva íntegro en el campo `extra` de cada archivo y en las
+  claves originales, para reexportar sin perderlo. Fusión sin
+  duplicar por id y por canal+mensaje, gana el más reciente.
+- Al exportar, la copia cloudtel también se importa en
+  mediatel/wdfotos: lleva `mediatel_channels`, histórico
+  `wdfotos_telegram.json` y sesión. Límite real de vuelta: en
+  mediatel no existe el árbol de carpetas cloudtel, así que allí
+  los archivos se ven por canal (la carpeta de origen viaja en
+  `cloudtelParentId` y al reimportar en cloudtel se recupera);
+  carpetas vacías y papelera no se representan en mediatel.
+- El tamaño de trozo de mediatel se conserva en las claves
+  originales; cloudtel mantiene el suyo (75 MB por defecto).
+- Almacenamiento múltiple: en Ajustes se eligen varios canales,
+  grupos o contactos a la vez, con buscador/filtro, primeros 50
+  y «Más canales, contactos y grupos…» para ver hasta 2000; cada
+  uno muestra su tipo, y principal/destino/rotación funcionan
+  entre todos.
 
 ## Compilación
 

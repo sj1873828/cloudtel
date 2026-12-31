@@ -181,8 +181,10 @@ object Service {
     }
 
     fun download(ctx: Context, node: Node, outFile: File, progress: (String) -> Unit) {
-        val pass = password(ctx)
-        if (pass.isEmpty()) throw Exception("Pon la contraseña de cifrado en Ajustes")
+        val pass = Store.effectivePassword(ctx,
+            node.sourceChatId.takeIf { it != 0L } ?: node.parts.firstOrNull()?.chatId ?: 0)
+        if (node.sourceEncrypted && pass.isEmpty())
+            throw Exception("Pon la contraseña de cifrado en Ajustes")
         if (!Td.ensure(ctx, 60_000)) throw Exception("Inicia sesión en Telegram en Ajustes")
         cancelled = false
         outFile.parentFile?.mkdirs()
@@ -192,18 +194,29 @@ object Service {
             for ((i, p) in parts.withIndex()) {
                 if (cancelled) throw Exception("Descarga cancelada")
                 progress("Descargando ${node.name}: trozo ${i + 1} de ${parts.size}")
-                val f = Td.downloadWhole(p.chatId, p.messageId)
+                val chat = if (p.chatId != 0L) p.chatId else node.sourceChatId
+                val f = Td.downloadWhole(chat, p.messageId)
+                val partPass = Store.effectivePassword(ctx, chat).ifEmpty { pass }
                 f.inputStream().buffered().use { raw ->
-                    Crypto.Decrypt1InputStream(raw, pass).use { plain ->
-                        val buf = ByteArray(1024 * 1024)
-                        while (true) {
-                            val n = plain.read(buf); if (n < 0) break
-                            digest.update(buf, 0, n)
-                            out.write(buf, 0, n)
-                        }
+                    val head = ByteArray(4); raw.mark(8)
+                    var hr = 0; while (hr < 4) { val n = raw.read(head, hr, 4 - hr)
+                        if (n < 0) break; hr += n }
+                    raw.reset()
+                    val sink = object : java.io.OutputStream() {
+                        override fun write(b: Int) { digest.update(b.toByte()); out.write(b) }
+                        override fun write(b: ByteArray, off: Int, len: Int) {
+                            digest.update(b, off, len); out.write(b, off, len) }
+                    }
+                    when {
+                        !node.sourceEncrypted && !Crypto.isWdf1(head) && !Crypto.isWdf2(head) ->
+                            raw.copyTo(sink)
+                        Crypto.isWdf2(head) -> Crypto.decrypt2To(raw, sink, partPass)
+                        Crypto.isWdf1(head) -> Crypto.Decrypt1InputStream(raw, partPass)
+                            .use { it.copyTo(sink) }
+                        else -> raw.copyTo(sink)
                     }
                 }
-                Td.deleteDownloadedByMessage(p.chatId, p.messageId)
+                Td.deleteDownloadedByMessage(if (p.chatId != 0L) p.chatId else node.sourceChatId, p.messageId)
             }
         }
         val sha = digest.digest().joinToString("") { "%02x".format(it) }

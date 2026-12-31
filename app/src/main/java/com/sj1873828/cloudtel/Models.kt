@@ -23,7 +23,10 @@ object MsgId {
         if (id == 0L || (id >= 1_048_576L && id % 1_048_576L == 0L)) id else id shl 20
 }
 
-data class TgChat(val chatId: Long, val title: String)
+data class TgChat(val chatId: Long, val title: String, val kind: String = "canal",
+    val customName: String = "", val typeFilter: String = "video", val maxSync: Int = 1000) {
+    val displayName get() = customName.trim().ifEmpty { title }
+}
 
 data class Part(
     val index: Int, val chatId: Long, val messageId: Long, val fileId: String?,
@@ -51,7 +54,9 @@ data class Node(
     var modifiedAt: Long = System.currentTimeMillis(),
     var trashed: Boolean = false, var favorite: Boolean = false,
     var chunkMb: Int = 75, var sha256: String? = null,
-    val parts: MutableList<Part> = mutableListOf()
+    val parts: MutableList<Part> = mutableListOf(),
+    var sourceChatId: Long = 0, var sourceEncrypted: Boolean = true,
+    var extra: String? = null
 ) {
     fun json(): JSONObject {
         val o = JSONObject()
@@ -61,7 +66,9 @@ data class Node(
         o.put("createdAt", createdAt); o.put("modifiedAt", modifiedAt)
         o.put("trashed", trashed); o.put("favorite", favorite)
         o.put("chunkMb", chunkMb); o.put("sha256", sha256 ?: JSONObject.NULL)
-        o.put("encrypted", !isDir)
+        o.put("encrypted", if (isDir) false else sourceEncrypted)
+        o.put("sourceChatId", sourceChatId)
+        o.put("extra", extra?.let { try { JSONObject(it) } catch (e: Exception) { JSONObject.NULL } } ?: JSONObject.NULL)
         o.put("parts", JSONArray().apply { parts.forEach { put(it.json()) } })
         return o
     }
@@ -72,6 +79,9 @@ data class Node(
                 o.optLong("createdAt"), o.optLong("modifiedAt"),
                 o.optBoolean("trashed"), o.optBoolean("favorite"),
                 o.optInt("chunkMb", 75), o.strOrNull("sha256"))
+            n.sourceChatId = o.optLong("sourceChatId")
+            n.sourceEncrypted = o.optBoolean("encrypted", true)
+            n.extra = o.optJSONObject("extra")?.toString()
             val p = o.optJSONArray("parts")
             if (p != null) for (i in 0 until p.length()) n.parts.add(Part.from(p.getJSONObject(i)))
             n.parts.sortBy { it.index }
@@ -140,20 +150,33 @@ object Store {
         put(c, "sec_$k", Base64.encodeToString(
             cipher.iv + cipher.doFinal(v.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP))
     }
+    fun rawSecretKeys(c: Context): List<String> =
+        get(c, "raw_secret_keys").split("\n").filter { it.isNotEmpty() }
+    fun saveRawSecretKeys(c: Context, keys: List<String>) =
+        put(c, "raw_secret_keys", keys.joinToString("\n"))
+    fun channelPassword(c: Context, chatId: Long) = secret(c, "channel_password_$chatId")
+    fun effectivePassword(c: Context, chatId: Long): String =
+        if (chatId == 0L) secret(c, "encryption_password")
+        else channelPassword(c, chatId).ifEmpty { secret(c, "encryption_password") }
     fun chats(c: Context): MutableList<TgChat> {
         val out = mutableListOf<TgChat>()
         try {
             val a = JSONArray(get(c, "chats", "[]"))
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(TgChat(o.getLong("chatId"), o.optString("title")))
+                out.add(TgChat(o.getLong("chatId"), o.optString("title"),
+                    o.optString("kind", "canal").ifEmpty { "canal" },
+                    o.optString("customName"), o.optString("typeFilter", "video"),
+                    o.optInt("maxSync", 1000)))
             }
         } catch (e: Exception) { }
         return out
     }
     fun saveChats(c: Context, list: List<TgChat>) =
         put(c, "chats", JSONArray().apply {
-            list.forEach { put(JSONObject().put("chatId", it.chatId).put("title", it.title)) }
+            list.forEach { put(JSONObject().put("chatId", it.chatId).put("title", it.title)
+                .put("kind", it.kind).put("customName", it.customName)
+                .put("typeFilter", it.typeFilter).put("maxSync", it.maxSync)) }
         }.toString())
     fun catalogFile(c: Context) = File(c.filesDir, "catalog.json")
     fun loadCatalog(c: Context): Catalog {

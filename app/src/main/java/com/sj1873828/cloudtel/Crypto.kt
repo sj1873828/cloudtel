@@ -12,6 +12,7 @@ import javax.crypto.spec.SecretKeySpec
 object Crypto {
     private const val ITER = 120_000
     private val AAD1 = "wdFotos-telegram-v1".toByteArray()
+    private val AAD2 = "wdFotos-telegram-v2".toByteArray()
     private val rnd = SecureRandom()
 
     fun key(password: String, salt: ByteArray): SecretKeySpec {
@@ -31,6 +32,7 @@ object Crypto {
     }
 
     fun isWdf1(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDF1"
+    fun isWdf2(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDF2"
 
     class Encrypt1OutputStream(private val out: OutputStream, password: String) : OutputStream() {
         private val cipher: Cipher
@@ -94,6 +96,39 @@ object Crypto {
             return n
         }
         override fun close() { input.close() }
+    }
+
+    // WDF2 de mediatel/ytdltel: bloques GCM de 1 MiB con nonce
+    // derivado; se descifra bloque a bloque en streaming.
+    fun decrypt2To(input: InputStream, out: OutputStream, password: String) {
+        val head = ByteArray(44); var read = 0
+        while (read < 44) { val n = input.read(head, read, 44 - read)
+            require(n > 0) { "No es un archivo cifrado WDF2" }; read += n }
+        require(isWdf2(head)) { "No es un archivo cifrado WDF2" }
+        fun u32(o: Int) = ((head[o].toLong() and 255) shl 24) or
+            ((head[o+1].toLong() and 255) shl 16) or ((head[o+2].toLong() and 255) shl 8) or
+            (head[o+3].toLong() and 255)
+        val chunk = u32(28).toInt()
+        var plainSize = (u32(32) shl 32) or u32(36)
+        val salt = head.copyOfRange(4, 20); val prefix = head.copyOfRange(20, 28)
+        val k = key(password, salt)
+        var i = 0L; var left = plainSize
+        while (left > 0) {
+            val len = minOf(chunk.toLong(), left).toInt()
+            val buf = ByteArray(len + 16); var r = 0
+            while (r < buf.size) { val n = input.read(buf, r, buf.size - r)
+                require(n > 0) { "Archivo WDF2 truncado" }; r += n }
+            val nonce = ByteArray(12); prefix.copyInto(nonce)
+            for (j in 0..3) nonce[8+j] = (i ushr (24 - 8*j)).toByte()
+            val aad = ByteArray(AAD2.size + 44 + 12)
+            AAD2.copyInto(aad); head.copyInto(aad, AAD2.size)
+            for (j in 0..7) aad[AAD2.size+44+j] = (i ushr (56 - 8*j)).toByte()
+            for (j in 0..3) aad[AAD2.size+52+j] = (len.toLong() ushr (24 - 8*j)).toByte()
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, nonce)); c.updateAAD(aad)
+            out.write(c.doFinal(buf)); left -= len; i++
+        }
+        out.flush()
     }
 
     fun wdcatDecodeFile(file: File, password: String): String {

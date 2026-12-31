@@ -604,6 +604,9 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
     var rotation by remember { mutableStateOf(Store.getBool(ctx, "rotation", false)) }
     var chats by remember { mutableStateOf<List<TgChat>>(Store.chats(ctx)) }
     var available by remember { mutableStateOf<List<TgChat>>(emptyList()) }
+    var chatFilter by remember { mutableStateOf("") }
+    var chatSel by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var chatAll by remember { mutableStateOf(false) }
     var authTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
@@ -708,7 +711,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         }) { Text("💾 " + t("Guardar ajustes", "Save settings")) }
 
         Spacer(Modifier.height(18.dp))
-        Text(t("Canales de almacenamiento", "Storage channels"), fontSize = 20.sp,
+        Text(t("Almacenamiento: canales, grupos y contactos", "Storage: channels, groups and contacts"), fontSize = 20.sp,
             fontWeight = FontWeight.Bold, color = Color.White)
         Text(t("El primer canal (principal) guarda wdcat.bin y wdcat.json. " +
                 "wdcat.json va en claro para servidor WebDAV: los nombres se ven, " +
@@ -720,7 +723,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         for ((i, ch) in chats.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()) {
-                Text((if (i == 0) "⭐ " else "📢 ") + ch.title,
+                Text((if (i == 0) "⭐ " else when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 "; else -> "📢 " }) + ch.displayName + " · " + ch.kind,
                     color = Color.White, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (i > 0) TextButton(onClick = {
@@ -741,26 +744,53 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         }
         Button(onClick = {
             saveSettings()
-            bg(t("Leyendo canales…", "Reading channels…")) {
+            bg(t("Leyendo canales, grupos y contactos…", "Reading chats…")) {
                 if (!Td.ensure(ctx, 60_000))
                     throw Exception(t("Inicia sesión primero", "Log in first"))
-                available = Td.listChats(500)
+                available = Td.listChats(50); chatAll = false
                 "${available.size} " + t("chats disponibles", "chats available")
             }
-        }, enabled = !busy) { Text(t("Añadir canal / grupo", "Add channel / group")) }
-        for (ch in available.filter { a -> chats.none { it.chatId == a.chatId } }) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()) {
-                Text("📢 " + ch.title, color = Color.White,
-                    modifier = Modifier.weight(1f), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = {
-                    val list = chats + ch
-                    chats = list; Store.saveChats(ctx, list)
-                    if (list.size == 1) Store.putLong(ctx, "primary_chat", ch.chatId)
-                    changed()
-                }) { Text("＋ " + t("Añadir", "Add")) }
+        }, enabled = !busy) { Text(t("Añadir canal / grupo / contacto",
+            "Add channel / group / contact")) }
+        if (available.isNotEmpty()) {
+            OutlinedTextField(chatFilter, { chatFilter = it },
+                label = { Text(t("🔍 Filtrar canales, grupos y contactos",
+                    "🔍 Filter channels, groups and contacts")) },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            val shown = available.filter { a ->
+                chats.none { it.chatId == a.chatId } &&
+                (chatFilter.isBlank() || a.title.contains(chatFilter, true) ||
+                 a.kind.contains(chatFilter, true)) }
+            for (ch in shown) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Checkbox(chatSel.contains(ch.chatId), { on ->
+                        chatSel = if (on) chatSel + ch.chatId else chatSel - ch.chatId })
+                    Text(when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 ";
+                        else -> "📢 " } + ch.title + " · " + ch.kind,
+                        color = Color.White, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+            if (chatSel.isNotEmpty()) Button(onClick = {
+                val add = available.filter { it.chatId in chatSel }
+                val wasEmpty = chats.isEmpty()
+                val list = chats + add
+                chats = list; Store.saveChats(ctx, list)
+                if (wasEmpty) Store.putLong(ctx, "primary_chat", add.first().chatId)
+                chatSel = emptySet(); changed()
+                setStatus(t("${add.size} almacenamiento(s) añadido(s)",
+                    "${add.size} storage chat(s) added"))
+            }) { Text("＋ " + t("Añadir seleccionados (${chatSel.size})",
+                "Add selected (${chatSel.size})")) }
+            if (!chatAll) OutlinedButton(onClick = {
+                bg(t("Leyendo más chats…", "Reading more chats…")) {
+                    available = Td.listChats(2000); chatAll = true
+                    "${available.size} " + t("chats disponibles: filtra arriba",
+                        "chats available: filter above")
+                }
+            }, enabled = !busy) { Text(t("＋ Más canales, contactos y grupos…",
+                "＋ More channels, contacts and groups…")) }
         }
         Spacer(Modifier.height(14.dp))
         Button(onClick = { saveSettings(); sync() }, enabled = !busy) {

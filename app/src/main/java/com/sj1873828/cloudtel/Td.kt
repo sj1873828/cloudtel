@@ -68,7 +68,7 @@ object Td {
             request(TdApi.SetTdlibParameters(false, dir.absolutePath, dir.absolutePath,
                 ByteArray(0), true, true, true, false,
                 Store.secret(c, "api_id").toIntOrNull() ?: 0,
-                Store.secret(c, "api_hash"), "es", "Android", "", "1.0.1"))
+                Store.secret(c, "api_hash"), "es", "Android", "", "1.0.2"))
         } catch (e: Exception) { lastError = e.message ?: "$e"; authState = "error" }
     }
     fun request(f: TdApi.Function<*>): TdApi.Object {
@@ -111,7 +111,7 @@ object Td {
         try {
             val me = request(TdApi.GetMe()) as TdApi.User
             val saved = (request(TdApi.CreatePrivateChat(me.id, false)) as TdApi.Chat).id
-            out.add(TgChat(saved, "Mensajes guardados"))
+            out.add(TgChat(saved, "Mensajes guardados", "contacto"))
         } catch (e: Exception) { }
         try { request(TdApi.LoadChats(TdApi.ChatListMain(), limit)) } catch (e: Exception) { }
         val chats = request(TdApi.GetChats(TdApi.ChatListMain(), limit)) as TdApi.Chats
@@ -121,7 +121,14 @@ object Td {
                 val chat = request(TdApi.GetChat(id)) as TdApi.Chat
                 if (chat.type is TdApi.ChatTypeSecret) continue
                 val t = chat.title?.trim().orEmpty()
-                if (t.isNotEmpty()) out.add(TgChat(id, t))
+                val kind = when (val ty = chat.type) {
+                    is TdApi.ChatTypePrivate -> "contacto"
+                    is TdApi.ChatTypeBasicGroup -> "grupo"
+                    is TdApi.ChatTypeSupergroup ->
+                        if (ty.isChannel) "canal" else "grupo"
+                    else -> "canal"
+                }
+                if (t.isNotEmpty()) out.add(TgChat(id, t, kind))
             } catch (e: Exception) { }
         }
         return out
