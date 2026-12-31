@@ -84,3 +84,13 @@ GitHub Actions (`android-apk.yml`): JDK 17, Gradle 9.3.1,
 `assembleRelease`, publica la APK en la Release `apk-latest` como
 `cloudtel-1.0.0.apk`. La APK va firmada con la clave debug, como mediatel.
 Sin telemetría y `allowBackup=false`. Español/inglés según el sistema.
+
+## Workflow pendiente de pegar (403 del conector)
+
+El conector de GitHub no puede crear archivos en `.github/workflows/`
+(403 Resource not accessible by integration, comprobado el 2026-12-31).
+El workflow completo está en `android-apk-workflow.yml` en la raíz del
+repo: en GitHub, **Add file → Create new file**, ruta
+`.github/workflows/android-apk.yml`, pegar su contenido y Commit.
+Al hacerlo, Actions compilará y publicará `cloudtel-1.0.0.apk` en la
+Release `apk-latest`.
