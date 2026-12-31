@@ -13,7 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -29,7 +31,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,6 +65,103 @@ private fun fmtSize(n: Long): String = when {
 }
 private fun fmtDate(ts: Long): String =
     if (ts <= 0) "" else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(ts))
+private val Blue = Color(0xFF2F7CF6)
+private val Lilac = Color(0xFF9B7EDE)
+private val Ink = Color(0xFF16233B)
+private val Muted = Color(0xFF7A8799)
+private val CardBg = Color(0xFFF4F8FE)
+private val LilacBg = Color(0xFFEFF0FE)
+private val FolderColors = listOf(Color(0xFF4DA3FF), Color(0xFF9B7EDE),
+    Color(0xFF3FBF7F), Color(0xFFFFB84D), Color(0xFFFF7A93))
+private fun extOf(n: Node) = n.name.substringAfterLast('.', "").lowercase()
+private fun isMedia(n: Node): Boolean {
+    val m = n.mimeType ?: ""
+    return m.startsWith("image/") || m.startsWith("video/") ||
+        extOf(n) in setOf("jpg","jpeg","png","gif","webp","bmp","heic","mp4","mkv",
+            "avi","mov","webm","mp3","flac","ogg","wav","m4a")
+}
+private fun typeLabel(n: Node): String = when {
+    n.isDir -> t("Carpeta", "Folder")
+    extOf(n) == "pdf" -> "PDF"
+    isMedia(n) -> if ((n.mimeType ?: "").startsWith("video") ||
+        extOf(n) in setOf("mp4","mkv","avi","mov","webm")) t("Vídeo", "Video")
+        else t("Imagen", "Image")
+    extOf(n) in setOf("zip","rar","7z","tar","gz") -> t("Comprimido", "Archive")
+    extOf(n) in setOf("ppt","pptx","key","odp") -> t("Presentación", "Presentation")
+    extOf(n) in setOf("xls","xlsx","csv","ods") -> t("Hoja de cálculo", "Spreadsheet")
+    else -> t("Documento", "Document")
+}
+private fun relDate(ts: Long): String {
+    if (ts <= 0) return ""
+    val diff = System.currentTimeMillis() - ts
+    val min = diff / 60000; val h = min / 60; val d = h / 24
+    return when {
+        min < 1 -> t("Ahora mismo", "Just now")
+        min < 60 -> t("Hace $min min", "$min min ago")
+        h < 24 -> t("Hace $h hora" + if (h == 1L) "" else "s",
+                    "$h hour" + (if (h == 1L) "" else "s") + " ago")
+        d < 30 -> t("Hace $d día" + if (d == 1L) "" else "s",
+                    "$d day" + (if (d == 1L) "" else "s") + " ago")
+        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ts))
+    }
+}
+private fun chatIcon(kind: String) = when (kind) {
+    "grupo" -> "👥"; "contacto" -> "👤"; else -> "📢" }
+private fun belongsTo(catalog: Catalog, n: Node, chatId: Long): Boolean {
+    if (chatId == 0L) return true
+    if (n.sourceChatId == chatId) return true
+    if (n.parts.any { it.chatId == chatId }) return true
+    var cur = catalog.nodes.find { it.id == n.parentId }
+    while (cur != null) {
+        if (cur.sourceChatId == chatId) return true
+        cur = catalog.nodes.find { it.id == cur.parentId }
+    }
+    if (n.isDir) {
+        fun walk(pid: String): Boolean = catalog.nodes
+            .filter { it.parentId == pid }.any { belongsTo(catalog, it, chatId) }
+        return walk(n.id)
+    }
+    return false
+}
+@Composable
+private fun CloudLogo(size: Int = 44) {
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        Text("☁️", fontSize = (size * 0.72).sp)
+        Text("☁️", fontSize = (size * 0.45).sp, color = Lilac,
+            modifier = Modifier.align(Alignment.BottomEnd))
+    }
+}
+@Composable
+private fun NodeIcon(n: Node, size: Int = 52) {
+    val bg = when {
+        n.isDir -> FolderColors[(n.name.hashCode() and 0x7fffffff) % FolderColors.size]
+        extOf(n) == "pdf" -> Color(0xFFF0524F)
+        extOf(n) in setOf("ppt","pptx","key","odp") -> Color(0xFFF5A623)
+        extOf(n) in setOf("xls","xlsx","csv","ods") -> Color(0xFF3FBF7F)
+        isMedia(n) -> Lilac
+        extOf(n) in setOf("zip","rar","7z","tar","gz") -> Color(0xFF8A94A6)
+        else -> Blue
+    }
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(bg),
+        contentAlignment = Alignment.Center) {
+        Text(iconFor(n), fontSize = (size * 0.5).sp)
+    }
+}
+@Composable
+private fun StorageRing(pct: Int) {
+    Box(Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 15.dp.toPx()
+            drawArc(Color(0xFFE8EEF7), -90f, 360f, false,
+                style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(Blue, -90f, 360f * pct / 100f, false,
+                style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(Lilac, -90f + 360f * pct / 100f, 28f, false,
+                style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Text("$pct%", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+    }
+}
 private fun iconFor(n: Node): String {
     if (n.isDir) return "📁"
     val ext = n.name.substringAfterLast('.', "").lowercase()
@@ -80,10 +182,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFF38BDF8), background = Color(0xFF0F172A),
-                surface = Color(0xFF1E293B), onBackground = Color.White,
-                onSurface = Color.White)) { Root() }
+            MaterialTheme(colorScheme = lightColorScheme(
+                primary = Blue, background = Color.White,
+                surface = Color.White, onBackground = Ink,
+                onSurface = Ink, surfaceVariant = CardBg,
+                onSurfaceVariant = Muted, outline = Color(0xFFDCE6F2))) { Root() }
         }
     }
 }
@@ -96,7 +199,9 @@ private fun Root() {
     var refresh by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var screen by remember { mutableStateOf("files") }
+    var screen by remember { mutableStateOf("home") }
+    var activeChat by remember { mutableLongStateOf(Store.getLong(ctx, "active_chat", 0)) }
+    var homeQuery by remember { mutableStateOf("") }
     var currentId by remember { mutableStateOf("root") }
     var showTrash by remember { mutableStateOf(false) }
     var crash by remember { mutableStateOf(CrashLog.last(ctx)) }
@@ -153,30 +258,399 @@ private fun Root() {
                 TextButton(onClick = { crash = null }) { Text(t("Seguir", "Continue")) }
             })
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+    fun selectStorage(chatId: Long) {
+        activeChat = chatId
+        Store.putLong(ctx, "active_chat", chatId)
+        if (chatId != 0L) {
+            Store.putLong(ctx, "target_chat", chatId)
+            Store.putBool(ctx, "rotation", false)
+        }
+        currentId = "root"; showTrash = false; refresh++
+    }
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()) {
+        if (status.isNotEmpty()) Row(Modifier.fillMaxWidth()
+            .background(CardBg).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (busy) { CircularProgressIndicator(Modifier.size(16.dp), color = Blue)
+                Spacer(Modifier.width(8.dp)) }
+            Text(status, color = Blue, fontSize = 13.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (busy) TextButton(onClick = { Service.cancelled = true }) {
+                Text(t("Cancelar", "Cancel")) }
+        }
+        Box(Modifier.weight(1f)) {
+            when (screen) {
+                "settings" -> Column(Modifier.fillMaxSize()
+                    .padding(horizontal = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 12.dp)) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                            .background(LilacBg), contentAlignment = Alignment.Center) {
+                            Text("👤", fontSize = 22.sp) }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(t("Perfil", "Profile"), fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold, color = Ink)
+                            Text(t("Cuenta, cifrado y almacenamientos",
+                                   "Account, encryption and storages"),
+                                color = Muted, fontSize = 14.sp)
+                        }
+                    }
+                    SettingsScreen(catalog, { m -> status = m }, { refresh++ },
+                        { sync() }, { catalog = Store.loadCatalog(ctx); refresh++ })
+                }
+                "home" -> HomeScreen(catalog, activeChat, { selectStorage(it) },
+                    homeQuery, { homeQuery = it }, refresh, busy,
+                    { label, publish, block -> run(label, publish, block) },
+                    { m -> status = m }, { sync() },
+                    { screen = "files" }, { id -> currentId = id; screen = "files" })
+                "fav" -> FilesScreen(catalog, currentId, { currentId = it },
+                    showTrash, { showTrash = it }, refresh, busy,
+                    { label, publish, block -> run(label, publish, block) },
+                    { m -> status = m }, activeChat, { selectStorage(it) },
+                    true, homeQuery)
+                else -> FilesScreen(catalog, currentId, { currentId = it },
+                    showTrash, { showTrash = it }, refresh, busy,
+                    { label, publish, block -> run(label, publish, block) },
+                    { m -> status = m }, activeChat, { selectStorage(it) },
+                    false, homeQuery)
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(Color.White)
+            .border(1.dp, Color(0xFFEDF2F9)).padding(vertical = 8.dp)) {
+            for ((id, icon, label) in listOf(
+                Triple("home", "🏠", t("Inicio", "Home")),
+                Triple("files", "📁", t("Archivos", "Files")),
+                Triple("fav", "⭐", t("Favoritos", "Favorites")),
+                Triple("settings", "👤", t("Perfil", "Profile")))) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .clickable { screen = id; if (id == "files") showTrash = false }
+                    .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(icon, fontSize = 22.sp)
+                    Text(label, fontSize = 12.sp,
+                        color = if (screen == id) Blue else Muted,
+                        fontWeight = if (screen == id) FontWeight.Bold
+                                     else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageSelector(catalog: Catalog, activeChat: Long,
+                            selectStorage: (Long) -> Unit, refresh: Int) {
+    val ctx = LocalContext.current
+    val chats = remember(refresh) { Store.chats(ctx) }
+    var open by remember { mutableStateOf(false) }
+    val primary = Service.primaryChat(ctx)
+    val active = chats.find { it.chatId == activeChat }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        .background(CardBg).clickable { open = true }.padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("☁️ cloudtel", fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                color = Color.White, modifier = Modifier.weight(1f))
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp))
-            TextButton(onClick = { sync() }) { Text("⟳ " + t("Sincronizar", "Sync")) }
-            TextButton(onClick = {
-                screen = if (screen == "settings") "files" else "settings"
-            }) { Text(if (screen == "settings") "📁 " + t("Archivos", "Files")
-                      else "⚙️ " + t("Ajustes", "Settings")) }
+            CloudLogo(36)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t("Almacenamiento activo", "Active storage"),
+                    fontSize = 12.sp, color = Muted)
+                Text(if (active == null) t("☁️ Todos los almacenamientos",
+                        "☁️ All storages")
+                     else chatIcon(active.kind) + " " + active.displayName +
+                        " · " + active.kind +
+                        if (active.chatId == primary) " · ⭐ " +
+                            t("principal", "primary") else "",
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (active == null) t(
+                        "Ves todo; las subidas van al destino de Ajustes",
+                        "You see everything; uploads use the Settings target")
+                     else t("Ves este almacenamiento y las subidas van a él",
+                            "You see this storage and uploads go to it"),
+                    fontSize = 12.sp, color = Muted)
+            }
+            Text("⌄", fontSize = 22.sp, color = Blue)
         }
-        if (status.isNotEmpty()) Text(status, color = Color(0xFF7DD3FC), fontSize = 13.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(6.dp))
-        if (screen == "settings") {
-            SettingsScreen(catalog, { m -> status = m }, { refresh++ }, { sync() },
-                { catalog = Store.loadCatalog(ctx); refresh++ })
-        } else {
-            FilesScreen(catalog, currentId, { currentId = it }, showTrash,
-                { showTrash = it }, refresh, busy,
-                { label, publish, block -> run(label, publish, block) },
-                { m -> status = m })
+    }
+    if (open) {
+        AlertDialog(onDismissRequest = { open = false },
+            title = { Text(t("Cambiar almacenamiento", "Switch storage")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(t("Elige el canal, grupo o contacto donde ver y " +
+                            "guardar tus archivos. El principal ⭐ guarda " +
+                            "wdcat.bin y wdcat.json al sincronizar.",
+                           "Choose the channel, group or contact to view " +
+                            "and store files. The primary ⭐ stores " +
+                            "wdcat.bin and wdcat.json on sync."),
+                        fontSize = 13.sp, color = Muted)
+                    MenuItem((if (activeChat == 0L) "✓ " else "") + "☁️ " +
+                        t("Todos los almacenamientos", "All storages")) {
+                        selectStorage(0); open = false }
+                    for (ch in chats) {
+                        val count = catalog.nodes.count {
+                            !it.isDir && !it.trashed &&
+                                belongsTo(catalog, it, ch.chatId) }
+                        val bytes = catalog.nodes.filter {
+                            !it.isDir && !it.trashed &&
+                                belongsTo(catalog, it, ch.chatId) }.sumOf { it.size }
+                        MenuItem((if (activeChat == ch.chatId) "✓ " else "") +
+                            chatIcon(ch.kind) + " " + ch.displayName + " · " +
+                            ch.kind +
+                            (if (ch.chatId == primary) " · ⭐ " +
+                                t("principal", "primary") else "") +
+                            "\n$count " + t("archivos", "files") + " · " +
+                            fmtSize(bytes)) {
+                            selectStorage(ch.chatId); open = false }
+                    }
+                    if (chats.isEmpty()) Text(t(
+                        "Aún no hay almacenamientos: añádelos en Perfil.",
+                        "No storages yet: add them in Profile."), color = Muted)
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { open = false }) {
+                    Text(t("Cerrar", "Close")) } })
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    catalog: Catalog, activeChat: Long, selectStorage: (Long) -> Unit,
+    query: String, setQuery: (String) -> Unit, refresh: Int, busy: Boolean,
+    run: (String, Boolean, suspend () -> String) -> Unit,
+    setStatus: (String) -> Unit, sync: () -> Unit, goFiles: () -> Unit,
+    openFolder: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    var plusMenu by remember { mutableStateOf(false) }
+    var newFolder by remember { mutableStateOf(false) }
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        run(t("Subiendo…", "Uploading…"), true) {
+            var count = 0
+            for (uri in uris) {
+                var name = "archivo"; var size = 0L
+                ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val si = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (ni >= 0) name = c.getString(ni) ?: name
+                        if (si >= 0) size = c.getLong(si)
+                    }
+                }
+                val node = Service.upload(ctx, uri, name, size,
+                    ctx.contentResolver.getType(uri), "root") { s -> setStatus(s) }
+                catalog.nodes.add(node); count++
+            }
+            t("$count archivo(s) subido(s) cifrado(s)",
+              "$count file(s) uploaded encrypted")
         }
+    }
+    val files = remember(catalog, activeChat, query, refresh) {
+        catalog.nodes.filter { !it.trashed && belongsTo(catalog, it, activeChat) &&
+            (query.isBlank() || it.name.contains(query, true)) }
+    }
+    val recents = files.sortedByDescending { it.modifiedAt }.take(5)
+    val allFiles = files.filter { !it.isDir }
+    val mediaBytes = allFiles.filter { isMedia(it) }.sumOf { it.size }
+    val otherBytes = allFiles.filter { !isMedia(it) }.sumOf { it.size }
+    val total = mediaBytes + otherBytes
+    val pct = if (total > 0) (mediaBytes * 100 / total).toInt() else 0
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 14.dp)) {
+                CloudLogo(52)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t("Nube", "Cloud"), fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold, color = Ink)
+                    Text("cloudtel · " + t("Tus archivos, siempre contigo",
+                        "Your files, always with you"), color = Muted)
+                }
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0xFFE3EEFD)).clickable { plusMenu = true },
+                    contentAlignment = Alignment.Center) {
+                    Text("＋", fontSize = 24.sp, color = Blue,
+                        fontWeight = FontWeight.Bold) }
+            }
+        }
+        item {
+            OutlinedTextField(query, setQuery, singleLine = true,
+                placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
+                    "Search files, folders...")) },
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = Color(0xFFF1F4F9),
+                    focusedContainerColor = Color(0xFFF1F4F9),
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedBorderColor = Blue),
+                modifier = Modifier.fillMaxWidth())
+        }
+        item { StorageSelector(catalog, activeChat, selectStorage, refresh) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Archivos recientes", "Recent files"), fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold, color = Ink,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = goFiles) {
+                    Text(t("Ver todos", "See all") + " ›", color = Blue) }
+            }
+        }
+        if (recents.isEmpty()) item {
+            Text(t("Todavía no hay archivos aquí. Toca ＋ para subir.",
+                   "No files here yet. Tap ＋ to upload."), color = Muted)
+        }
+        items(recents, key = { it.id }) { n ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(CardBg)
+                .clickable { if (n.isDir) openFolder(n.id) else goFiles() }
+                .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                NodeIcon(n)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text((if (n.favorite) "★ " else "") + n.name, color = Ink,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(typeLabel(n) + " · " + fmtSize(
+                        if (n.isDir) catalog.nodes.filter {
+                            !it.isDir && belongsTo(catalog, it, activeChat) &&
+                            generateSequence(it) { x ->
+                                catalog.nodes.find { p -> p.id == x.parentId } }
+                                .any { p -> p.id == n.id } }.sumOf { it.size }
+                        else n.size), color = Muted, fontSize = 13.sp)
+                    Text(relDate(n.modifiedAt), color = Muted, fontSize = 13.sp)
+                }
+                Text("⋮", color = Muted, fontSize = 20.sp)
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(CardBg).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Almacenamiento", "Storage"), fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold, color = Ink,
+                        modifier = Modifier.weight(1f))
+                    Text(fmtSize(total) + " " + t("en Telegram", "on Telegram"),
+                        color = Muted, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StorageRing(pct)
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((color, label, bytes) in listOf(
+                            Triple(Blue, t("Archivos", "Files"), otherBytes),
+                            Triple(Lilac, t("Fotos y vídeos", "Photos and videos"),
+                                mediaBytes),
+                            Triple(Color(0xFFD7E0EE),
+                                t("Total usado", "Total used"), total))) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(11.dp)
+                                    .clip(RoundedCornerShape(50)).background(color))
+                                Spacer(Modifier.width(8.dp))
+                                Text(label, color = Ink, fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f))
+                                Text(fmtSize(bytes), color = Muted, fontSize = 14.sp)
+                            }
+                        }
+                        Text("${allFiles.size} " + t("archivos · anillo: % de " +
+                            "fotos y vídeos", "files · ring: % photos and videos"),
+                            color = Muted, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { sync() }, enabled = !busy) {
+                    Text("⟳ " + t("Sincronizar wdcat del principal ⭐",
+                        "Sync primary ⭐ wdcat"), color = Blue) }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(LilacBg).clickable { goFiles() }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                CloudLogo(44)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t("Tu nube, más cerca", "Your cloud, closer"),
+                        fontWeight = FontWeight.Bold, color = Ink)
+                    Text(t("Guarda, organiza y comparte tus archivos " +
+                            "desde cualquier lugar, cifrados en Telegram.",
+                           "Store, organize and share your files from " +
+                            "anywhere, encrypted on Telegram."),
+                        color = Muted, fontSize = 13.sp)
+                }
+                Text("›", fontSize = 24.sp, color = Lilac)
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+    if (plusMenu) {
+        AlertDialog(onDismissRequest = { plusMenu = false },
+            title = { Text(t("Añadir", "Add")) },
+            text = { Column {
+                MenuItem("⬆️ " + t("Subir archivos", "Upload files")) {
+                    plusMenu = false; uploadLauncher.launch(arrayOf("*/*")) }
+                MenuItem("📁 " + t("Nueva carpeta", "New folder")) {
+                    plusMenu = false; newFolder = true }
+                MenuItem("⟳ " + t("Sincronizar", "Sync")) {
+                    plusMenu = false; sync() }
+            } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { plusMenu = false }) {
+                Text(t("Cancelar", "Cancel")) } })
+    }
+    run {
+        val all = catalog.nodes.filter { !it.isDir && !it.trashed &&
+            belongsTo(catalog, it, activeChat) }
+        val totalB = all.sumOf { it.size }
+        val mediaB = all.filter { isMedia(it) }.sumOf { it.size }
+        val pctB = if (totalB > 0) (mediaB * 100 / totalB).toInt() else 0
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(CardBg).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            CloudLogo(36)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t("Almacenamiento", "Storage"), fontWeight = FontWeight.Bold,
+                    color = Ink)
+                Text(fmtSize(totalB) + " " + t("en Telegram", "on Telegram"),
+                    color = Muted, fontSize = 13.sp)
+            }
+            Box(Modifier.width(110.dp).height(8.dp)
+                .clip(RoundedCornerShape(50)).background(Color(0xFFDCE6F2))) {
+                Box(Modifier.fillMaxHeight()
+                    .fillMaxWidth(pctB / 100f).background(Blue)) }
+            Spacer(Modifier.width(10.dp))
+            Text("$pctB%", color = Muted)
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+    if (newFolder) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { newFolder = false },
+            title = { Text(t("Nueva carpeta", "New folder")) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true,
+                label = { Text(t("Nombre", "Name")) }) },
+            confirmButton = { TextButton(onClick = {
+                if (name.isNotBlank()) {
+                    val node = Node(UUID.randomUUID().toString(), "root",
+                        name.trim(), true)
+                    node.sourceChatId = activeChat
+                    catalog.nodes.add(node)
+                    run(t("Guardando…", "Saving…"), true) {
+                        t("Carpeta creada", "Folder created") }
+                }
+                newFolder = false
+            }) { Text(t("Crear", "Create")) } },
+            dismissButton = { TextButton(onClick = { newFolder = false }) {
+                Text(t("Cancelar", "Cancel")) } })
     }
 }
 
@@ -185,10 +659,12 @@ private fun Root() {
 private fun FilesScreen(
     catalog: Catalog, currentId: String, setCurrent: (String) -> Unit,
     showTrash: Boolean, setTrash: (Boolean) -> Unit, refresh: Int, busy: Boolean,
-    run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit
+    run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit,
+    activeChat: Long = 0, selectStorage: (Long) -> Unit = {},
+    onlyFavorites: Boolean = false, initialQuery: String = ""
 ) {
     val ctx = LocalContext.current
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var sort by remember { mutableStateOf(Store.get(ctx, "sort", "name")) }
     var grid by remember { mutableStateOf(Store.getBool(ctx, "grid", false)) }
     var selecting by remember { mutableStateOf(false) }
@@ -249,11 +725,15 @@ private fun FilesScreen(
         }
     }
 
-    val children = remember(catalog, currentId, query, sort, showTrash, refresh) {
+    val children = remember(catalog, currentId, query, sort, showTrash, refresh, activeChat, onlyFavorites) {
         var list = if (showTrash) catalog.nodes.filter { it.trashed }
+            else if (onlyFavorites) catalog.nodes.filter {
+                !it.trashed && it.favorite }
             else if (query.isNotBlank()) catalog.nodes.filter {
                 !it.trashed && it.name.contains(query, ignoreCase = true) }
             else catalog.nodes.filter { it.parentId == currentId && !it.trashed }
+        if (activeChat != 0L) list = list.filter {
+            belongsTo(catalog, it, activeChat) }
         list = when (sort) {
             "date" -> list.sortedWith(compareByDescending<Node> { it.isDir }
                 .thenByDescending { it.modifiedAt })
@@ -265,46 +745,92 @@ private fun FilesScreen(
         list
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.horizontalScrollSafe()) {
+            modifier = Modifier.padding(top = 14.dp)) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                .background(LilacBg), contentAlignment = Alignment.Center) {
+                Text("👤", fontSize = 22.sp) }
+            Spacer(Modifier.width(12.dp))
+            Text(if (onlyFavorites) t("Favoritos", "Favorites")
+                 else t("Archivos", "Files"), fontSize = 30.sp,
+                fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                .background(Color(0xFFE3EEFD))
+                .clickable { query = if (query.isEmpty()) " " else "" },
+                contentAlignment = Alignment.Center) {
+                Text("🔍", fontSize = 20.sp) }
+        }
+        Spacer(Modifier.height(8.dp))
+        StorageSelector(catalog, activeChat, selectStorage, refresh)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🏠", fontSize = 18.sp)
             TextButton(onClick = { setTrash(false); setCurrent("root") }) {
-                Text("🏠 " + t("Mi nube", "My cloud")) }
-            if (showTrash) Text("› 🗑️ " + t("Papelera", "Trash"), color = Color.White)
+                Text(t("Mi unidad", "My drive"), color = Muted) }
+            if (showTrash) Text("› 🗑️ " + t("Papelera", "Trash"), color = Ink)
             else for (n in pathOf(currentId)) {
-                Text("›", color = Color.Gray)
-                TextButton(onClick = { setCurrent(n.id) }) { Text(n.name) }
+                Text("›", color = Muted)
+                TextButton(onClick = { setCurrent(n.id) }) {
+                    Text(n.name, color = Ink) }
             }
         }
+        OutlinedTextField(query.trimStart(), { query = it }, singleLine = true,
+            placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
+                "Search files, folders...")) },
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = Color(0xFFF1F4F9),
+                focusedContainerColor = Color(0xFFF1F4F9),
+                unfocusedBorderColor = Color.Transparent,
+                focusedBorderColor = Blue),
+            modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it },
-                placeholder = { Text("🔍 " + t("Buscar", "Search")) },
-                singleLine = true, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(6.dp))
-            TextButton(onClick = {
-                sort = when (sort) { "name" -> "date"; "date" -> "size"; else -> "name" }
-                Store.put(ctx, "sort", sort)
-            }) { Text("⇅ " + when (sort) {
-                "date" -> t("Fecha", "Date"); "size" -> t("Tamaño", "Size")
-                else -> t("Nombre", "Name") }) }
-            TextButton(onClick = { grid = !grid; Store.putBool(ctx, "grid", grid) }) {
-                Text(if (grid) "☰" else "▦") }
+            Row(Modifier.clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFFF1F4F9)).padding(4.dp)) {
+                for ((isGrid, icon) in listOf(false to "☰", true to "▦")) {
+                    Box(Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(if (grid == isGrid) Color.White
+                                    else Color.Transparent)
+                        .clickable { grid = isGrid
+                            Store.putBool(ctx, "grid", grid) }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)) {
+                        Text(icon, color = if (grid == isGrid) Blue else Muted,
+                            fontSize = 17.sp) }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFFF1F4F9)).clickable {
+                    sort = when (sort) { "date" -> "name"; "name" -> "size"
+                        else -> "date" }
+                    Store.put(ctx, "sort", sort)
+                }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text("◷ " + when (sort) {
+                    "date" -> t("Recientes", "Recent")
+                    "size" -> t("Tamaño", "Size")
+                    else -> t("Nombre", "Name") } + " ⌄", color = Ink) }
         }
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { uploadLauncher.launch(arrayOf("*/*")) }, enabled = !busy) {
+            Button(onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                enabled = !busy, shape = RoundedCornerShape(22.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                 Text("⬆️ " + t("Subir", "Upload")) }
-            Spacer(Modifier.width(6.dp))
-            OutlinedButton(onClick = { newFolder = true }) {
-                Text("📁＋ " + t("Carpeta", "Folder")) }
-            Spacer(Modifier.width(6.dp))
-            OutlinedButton(onClick = { setTrash(!showTrash) }) {
-                Text("🗑️ " + t("Papelera", "Trash")) }
-            if (busy) TextButton(onClick = { Service.cancelled = true }) {
-                Text(t("Cancelar", "Cancel")) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { newFolder = true },
+                shape = RoundedCornerShape(22.dp)) {
+                Text("📁＋ " + t("Carpeta", "Folder"), color = Blue) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { setTrash(!showTrash) },
+                shape = RoundedCornerShape(22.dp)) {
+                Text("🗑️ " + t("Papelera", "Trash"), color = Blue) }
         }
         if (selecting) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${selected.size} " + t("seleccionado(s)", "selected"),
-                color = Color.White, modifier = Modifier.weight(1f))
+                color = Ink, modifier = Modifier.weight(1f))
             TextButton(onClick = {
                 moveFor = catalog.nodes.filter { it.id in selected }
             }) { Text(t("Mover", "Move")) }
@@ -320,14 +846,16 @@ private fun FilesScreen(
                 Text(if (showTrash) t("Papelera vacía", "Trash is empty")
                      else t("Carpeta vacía. Sube un archivo o crea una carpeta.",
                             "Empty folder. Upload a file or create a folder."),
-                    color = Color.Gray)
+                    color = Muted)
             }
         } else if (grid) {
             LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(children, key = { it.id }) { n ->
-                    Card(Modifier.combinedClickable(
+                    Card(colors = CardDefaults.cardColors(containerColor = CardBg),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.combinedClickable(
                         onClick = {
                             if (selecting) {
                                 if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
@@ -340,12 +868,12 @@ private fun FilesScreen(
                         })) {
                         Column(Modifier.padding(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(iconFor(n), fontSize = 38.sp)
+                            NodeIcon(n, 56)
                             Text((if (n.id in selected) "☑ " else "") + n.name,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 fontSize = 13.sp)
                             Text(if (n.isDir) fmtSize(folderSize(n.id)) else fmtSize(n.size),
-                                fontSize = 11.sp, color = Color.Gray)
+                                fontSize = 11.sp, color = Muted)
                         }
                     }
                 }
@@ -368,24 +896,24 @@ private fun FilesScreen(
                             })
                         .padding(vertical = 10.dp, horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(iconFor(n), fontSize = 30.sp)
-                        Spacer(Modifier.width(10.dp))
+                        NodeIcon(n)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text((if (n.id in selected) "☑ " else "") +
                                 (if (n.favorite) "★ " else "") + n.name,
-                                color = Color.White, maxLines = 1,
+                                color = Ink, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
-                            Text((if (n.isDir)
-                                    "${catalog.nodes.count { it.parentId == n.id && !it.trashed }} " +
-                                        t("elementos", "items") + " · " + fmtSize(folderSize(n.id))
+                            Text(if (n.isDir) t("Modificado ", "Modified ") +
+                                    relDate(n.modifiedAt).lowercase() + " · " +
+                                    fmtSize(folderSize(n.id))
                                   else fmtSize(n.size) + " · " +
-                                    "${n.parts.size} " + t("trozo(s) cifrado(s)", "encrypted chunk(s)")) +
-                                " · " + fmtDate(n.modifiedAt),
-                                fontSize = 12.sp, color = Color.Gray)
+                                    relDate(n.modifiedAt),
+                                fontSize = 13.sp, color = Muted)
                         }
-                        TextButton(onClick = { menuFor = n }) { Text("⋮") }
+                        TextButton(onClick = { menuFor = n }) { Text("⋮", color = Muted, fontSize = 20.sp) }
                     }
-                    HorizontalDivider(color = Color(0xFF334155))
+                    HorizontalDivider(color = Color(0xFFEDF2F9))
                 }
             }
         }
@@ -400,8 +928,10 @@ private fun FilesScreen(
             confirmButton = {
                 TextButton(onClick = {
                     if (name.isNotBlank()) {
-                        catalog.nodes.add(Node(UUID.randomUUID().toString(),
-                            currentId, name.trim(), true))
+                        val node = Node(UUID.randomUUID().toString(),
+                            currentId, name.trim(), true)
+                        node.sourceChatId = activeChat
+                        catalog.nodes.add(node)
                         run(t("Guardando…", "Saving…"), true) {
                             t("Carpeta creada", "Folder created") }
                     }
@@ -494,7 +1024,7 @@ private fun FilesScreen(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text((if (n.isDir) fmtSize(folderSize(n.id)) else fmtSize(n.size)) +
-                        " · " + fmtDate(n.modifiedAt), color = Color.Gray, fontSize = 13.sp)
+                        " · " + fmtDate(n.modifiedAt), color = Muted, fontSize = 13.sp)
                     if (!n.isDir && !n.trashed) {
                         MenuItem("⬇️ " + t("Descargar a Descargas", "Download to Downloads")) {
                             menuFor = null
@@ -641,10 +1171,10 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(t("Telegram", "Telegram"), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            color = Color.White)
+            color = Ink)
         Text(t("Estado: ", "State: ") + Td.authState +
             if (Td.lastError.isNotEmpty()) " · ${Td.lastError}" else "",
-            color = Color.Gray, fontSize = 13.sp)
+            color = Muted, fontSize = 13.sp)
         OutlinedTextField(apiId, { apiId = it }, label = { Text("api_id") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(apiHash, { apiHash = it }, label = { Text("api_hash") },
@@ -689,7 +1219,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
 
         Spacer(Modifier.height(18.dp))
         Text(t("Cifrado y troceado", "Encryption and chunking"), fontSize = 20.sp,
-            fontWeight = FontWeight.Bold, color = Color.White)
+            fontWeight = FontWeight.Bold, color = Ink)
         OutlinedTextField(encPass, { encPass = it },
             label = { Text(t("Contraseña de cifrado (todos los archivos .bin)",
                 "Encryption password (all .bin files)")) },
@@ -702,7 +1232,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(rotation, { rotation = it })
             Text(t("Repartir archivos en rotación entre canales",
-                   "Rotate files across channels"), color = Color.White)
+                   "Rotate files across channels"), color = Ink)
         }
         Button(onClick = {
             saveSettings(); setStatus(t("Ajustes guardados", "Settings saved"))
@@ -712,19 +1242,19 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
 
         Spacer(Modifier.height(18.dp))
         Text(t("Almacenamiento: canales, grupos y contactos", "Storage: channels, groups and contacts"), fontSize = 20.sp,
-            fontWeight = FontWeight.Bold, color = Color.White)
+            fontWeight = FontWeight.Bold, color = Ink)
         Text(t("El primer canal (principal) guarda wdcat.bin y wdcat.json. " +
                 "wdcat.json va en claro para servidor WebDAV: los nombres se ven, " +
                 "los archivos siguen cifrados .bin.",
                "The first (primary) channel stores wdcat.bin and wdcat.json. " +
                 "wdcat.json is plain for a WebDAV server: names are visible, " +
                 "files stay encrypted .bin."),
-            color = Color.Gray, fontSize = 13.sp)
+            color = Muted, fontSize = 13.sp)
         for ((i, ch) in chats.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()) {
                 Text((if (i == 0) "⭐ " else when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 "; else -> "📢 " }) + ch.displayName + " · " + ch.kind,
-                    color = Color.White, modifier = Modifier.weight(1f),
+                    color = Ink, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (i > 0) TextButton(onClick = {
                     val list = chats.toMutableList()
@@ -768,7 +1298,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                         chatSel = if (on) chatSel + ch.chatId else chatSel - ch.chatId })
                     Text(when (ch.kind) { "grupo" -> "👥 "; "contacto" -> "👤 ";
                         else -> "📢 " } + ch.title + " · " + ch.kind,
-                        color = Color.White, modifier = Modifier.weight(1f),
+                        color = Ink, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -796,11 +1326,11 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Button(onClick = { saveSettings(); sync() }, enabled = !busy) {
             Text("⟳ " + t("Sincronizar catálogo (wdcat)", "Sync catalog (wdcat)")) }
         Text("${catalog.nodes.size} " + t("elementos en el catálogo",
-            "items in catalog"), color = Color.Gray, fontSize = 13.sp)
+            "items in catalog"), color = Muted, fontSize = 13.sp)
 
         Spacer(Modifier.height(18.dp))
         Text(t("Copia cifrada", "Encrypted backup"), fontSize = 20.sp,
-            fontWeight = FontWeight.Bold, color = Color.White)
+            fontWeight = FontWeight.Bold, color = Ink)
         Text(t("Como en mediatel: la copia lleva configuración, canales, " +
                 "catálogo de carpetas y archivos y la sesión de Telegram, " +
                 "cifrada con contraseña. Exportar guarda directamente en " +
@@ -809,7 +1339,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                 "folder/file catalog and the Telegram session, encrypted " +
                 "with a password. Export saves straight to " +
                 "Downloads/cloudtel.cloudtel."),
-            color = Color.Gray, fontSize = 13.sp)
+            color = Muted, fontSize = 13.sp)
         Row {
             Button(onClick = {
                 saveSettings()

@@ -175,6 +175,7 @@ object Service {
             }
             node.size = done
         }
+        node.sourceChatId = chatId
         node.sha256 = digest.digest().joinToString("") { "%02x".format(it) }
         node.modifiedAt = System.currentTimeMillis()
         return node
