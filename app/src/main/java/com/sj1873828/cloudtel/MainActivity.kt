@@ -442,10 +442,22 @@ private fun HomeScreen(
                 CloudLogo(52)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(t("Nube", "Cloud"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
-                        fontWeight = FontWeight.Bold, color = Ink)
-                    Text("cloudtel · " + t("Tus archivos, siempre contigo",
-                        "Your files, always with you"), color = Muted)
+                    val activeName = remember(activeChat, refresh) {
+                        Store.chats(ctx).find { it.chatId == activeChat }
+                    }
+                    Text(activeName?.displayName ?: t("Nube", "Cloud"),
+                        fontSize = 34.sp, letterSpacing = (-0.5).sp,
+                        fontWeight = FontWeight.Bold, color = Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (activeName == null)
+                            t("Tus archivos, siempre contigo",
+                              "Your files, always with you")
+                         else chatIcon(activeName.kind) + " " +
+                            activeName.kind.replaceFirstChar { it.uppercase() } +
+                            " · " + t("Tus archivos, siempre contigo",
+                                      "Your files, always with you"),
+                        color = Muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                     .background(Color(0xFFE3EEFD)).clickable { plusMenu = true },
