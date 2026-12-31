@@ -169,7 +169,8 @@ private fun Root() {
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
         if (screen == "settings") {
-            SettingsScreen(catalog, { m -> status = m }, { refresh++ }, { sync() })
+            SettingsScreen(catalog, { m -> status = m }, { refresh++ }, { sync() },
+                { catalog = Store.loadCatalog(ctx); refresh++ })
         } else {
             FilesScreen(catalog, currentId, { currentId = it }, showTrash,
                 { showTrash = it }, refresh, busy,
@@ -589,7 +590,8 @@ private suspend fun withContextMain(block: () -> Unit) {
 
 @Composable
 private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
-                           changed: () -> Unit, sync: () -> Unit) {
+                           changed: () -> Unit, sync: () -> Unit,
+                           onImported: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var apiId by remember { mutableStateOf(Store.secret(ctx, "api_id")) }
@@ -604,6 +606,13 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
     var available by remember { mutableStateOf<List<TgChat>>(emptyList()) }
     var authTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
+    var exportPass by remember { mutableStateOf("") }
+    var exportSel by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var importUri by remember { mutableStateOf<Uri?>(null) }
+    var importPass by remember { mutableStateOf("") }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri -> importUri = uri }
 
     fun bg(label: String, block: () -> String) {
         if (busy) return; busy = true; setStatus(label)
@@ -758,6 +767,153 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             Text("⟳ " + t("Sincronizar catálogo (wdcat)", "Sync catalog (wdcat)")) }
         Text("${catalog.nodes.size} " + t("elementos en el catálogo",
             "items in catalog"), color = Color.Gray, fontSize = 13.sp)
+
+        Spacer(Modifier.height(18.dp))
+        Text(t("Copia cifrada", "Encrypted backup"), fontSize = 20.sp,
+            fontWeight = FontWeight.Bold, color = Color.White)
+        Text(t("Como en mediatel: la copia lleva configuración, canales, " +
+                "catálogo de carpetas y archivos y la sesión de Telegram, " +
+                "cifrada con contraseña. Exportar guarda directamente en " +
+                "Descargas/cloudtel.cloudtel.",
+               "Like mediatel: the backup carries settings, channels, the " +
+                "folder/file catalog and the Telegram session, encrypted " +
+                "with a password. Export saves straight to " +
+                "Downloads/cloudtel.cloudtel."),
+            color = Color.Gray, fontSize = 13.sp)
+        Row {
+            Button(onClick = {
+                saveSettings()
+                exportSel = chats.map { it.chatId }.toSet()
+                exportPass = ""; showExport = true
+            }, enabled = !busy) {
+                Text("⬆ " + t("Exportar copia", "Export backup")) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = {
+                importPass = ""
+                importLauncher.launch(arrayOf("*/*"))
+            }, enabled = !busy) {
+                Text("⬇ " + t("Importar copia", "Import backup")) }
+        }
         Spacer(Modifier.height(30.dp))
+    }
+    if (showExport) {
+        AlertDialog(onDismissRequest = { showExport = false },
+            title = { Text(t("Exportar copia cifrada", "Export encrypted backup")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(t("Se guardará en Descargas/cloudtel.cloudtel. " +
+                            "Contraseña vacía = tu contraseña de cifrado.",
+                           "It will be saved to Downloads/cloudtel.cloudtel. " +
+                            "Empty password = your encryption password."),
+                        fontSize = 13.sp)
+                    OutlinedTextField(exportPass, { exportPass = it },
+                        label = { Text(t("Contraseña de la copia",
+                            "Backup password")) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                    Text(t("Canales a incluir:", "Channels to include:"),
+                        fontWeight = FontWeight.Bold)
+                    for (ch in chats) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(exportSel.contains(ch.chatId), { on ->
+                                exportSel = if (on) exportSel + ch.chatId
+                                    else exportSel - ch.chatId
+                            })
+                            Text(ch.title, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExport = false
+                    val sel = exportSel
+                    val pwd = exportPass.ifEmpty { encPass }
+                    bg(t("Exportando copia cifrada…", "Exporting backup…")) {
+                        if (pwd.isEmpty()) throw Exception(t(
+                            "Escribe una contraseña o pon la de cifrado en Ajustes",
+                            "Type a password or set the encryption one"))
+                        val dl = Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS)
+                        dl.mkdirs()
+                        val dest = File(dl, "cloudtel.cloudtel")
+                        val r = CloudtelBackup.exportToFile(ctx, pwd, sel, dest)
+                        t("Copia exportada y verificada en Descargas/" +
+                            "cloudtel.cloudtel: ${r.channels} canal(es), " +
+                            "${r.dirs} carpeta(s), ${r.files} archivo(s), " +
+                            "${dest.length() / 1024} KB",
+                          "Backup exported and verified to Downloads/" +
+                            "cloudtel.cloudtel: ${r.channels} channel(s), " +
+                            "${r.dirs} folder(s), ${r.files} file(s), " +
+                            "${dest.length() / 1024} KB")
+                    }
+                }) { Text(t("Exportar", "Export")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExport = false }) {
+                    Text(t("Cancelar", "Cancel")) }
+            })
+    }
+    if (importUri != null) {
+        AlertDialog(onDismissRequest = { importUri = null },
+            title = { Text(t("Importar copia cifrada", "Import encrypted backup")) },
+            text = {
+                Column {
+                    Text(t("Se restauran configuración, canales, catálogo y " +
+                            "sesión. Si la contraseña no es, no se toca nada.",
+                           "Settings, channels, catalog and session are " +
+                            "restored. A wrong password changes nothing."),
+                        fontSize = 13.sp)
+                    OutlinedTextField(importPass, { importPass = it },
+                        label = { Text(t("Contraseña de la copia",
+                            "Backup password")) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = importUri; importUri = null
+                    val pwd = importPass.ifEmpty { encPass }
+                    bg(t("Importando copia…", "Importing backup…")) {
+                        if (uri == null) throw Exception("Sin archivo")
+                        if (pwd.isEmpty()) throw Exception(t(
+                            "Escribe la contraseña de la copia",
+                            "Type the backup password"))
+                        val input = ctx.contentResolver.openInputStream(uri)
+                            ?: throw Exception(t("No se pudo abrir el archivo",
+                                "Could not open the file"))
+                        val r = input.use {
+                            CloudtelBackup.importFromStream(ctx, it, pwd) }
+                        scope.launch {
+                            apiId = Store.secret(ctx, "api_id")
+                            apiHash = Store.secret(ctx, "api_hash")
+                            phone = Store.secret(ctx, "phone")
+                            encPass = Store.secret(ctx, "encryption_password")
+                            chunk = Service.chunkMb(ctx).toString()
+                            rotation = Store.getBool(ctx, "rotation", false)
+                            chats = Store.chats(ctx)
+                            onImported()
+                        }
+                        t("Copia importada: ${r.channels} canal(es), " +
+                            "${r.dirs} carpeta(s), ${r.files} archivo(s)" +
+                            if (r.hasSession) ". Sesión restaurada: si " +
+                                "Telegram pide código, ciérrala y ábrela de nuevo."
+                            else "",
+                          "Backup imported: ${r.channels} channel(s), " +
+                            "${r.dirs} folder(s), ${r.files} file(s)" +
+                            if (r.hasSession) ". Session restored: if " +
+                                "Telegram asks for a code, restart the app."
+                            else "")
+                    }
+                }) { Text(t("Importar", "Import")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { importUri = null }) {
+                    Text(t("Cancelar", "Cancel")) }
+            })
     }
 }

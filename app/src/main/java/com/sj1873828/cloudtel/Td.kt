@@ -68,7 +68,7 @@ object Td {
             request(TdApi.SetTdlibParameters(false, dir.absolutePath, dir.absolutePath,
                 ByteArray(0), true, true, true, false,
                 Store.secret(c, "api_id").toIntOrNull() ?: 0,
-                Store.secret(c, "api_hash"), "es", "Android", "", "1.0.0"))
+                Store.secret(c, "api_hash"), "es", "Android", "", "1.0.1"))
         } catch (e: Exception) { lastError = e.message ?: "$e"; authState = "error" }
     }
     fun request(f: TdApi.Function<*>): TdApi.Object {
@@ -98,6 +98,12 @@ object Td {
         TdApi.PhoneNumberAuthenticationSettings(false, false, false, false, false, null, emptyArray())))
     fun submitCode(code: String) = request(TdApi.CheckAuthenticationCode(code.trim()))
     fun submitPassword(p: String) = request(TdApi.CheckAuthenticationPassword(p))
+    fun close(): Boolean { try { client?.send(TdApi.Close()) { } } catch (e: Exception) { }
+        val end = System.currentTimeMillis() + 20_000
+        while (client != null && System.currentTimeMillis() < end) Thread.sleep(100)
+        val closed = client == null
+        if (closed) authState = "closed"
+        return closed }
     fun logout() { if (started) request(TdApi.LogOut()) }
 
     fun listChats(limit: Int): List<TgChat> {

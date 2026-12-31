@@ -78,19 +78,38 @@ ninguno, crea el catálogo vacío y lo publica.
   en mediatel; `chatId` dice en qué canal está cada trozo.
 - `size` en un trozo es el tamaño en claro; `remoteSize`, el cifrado.
 
+## Copia cifrada: exportar / importar (como mediatel)
+
+En Ajustes, **Exportar copia** e **Importar copia**, igual que mediatel:
+
+- Exportar pide contraseña (vacía = la contraseña de cifrado), deja
+  elegir los canales a incluir y guarda directamente en el
+  almacenamiento interno, **Descargas/cloudtel.cloudtel**, sin
+  selector del sistema. Al terminar verifica la copia descifrándola
+  y dice cuántos canales, carpetas y archivos lleva.
+- Importar elige el archivo, pide su contraseña, valida primero
+  (si la contraseña no es o no es una copia cloudtel, no se toca
+  nada) y restaura configuración, canales, catálogo y sesión.
+- Formato: mismo contenedor que mediatel, zip cifrado entero con
+  **WDF1** (AES-256-GCM, PBKDF2 120.000) en streaming, con
+  `meta.json` (ajustes, canales y secretos), `cloudtel_catalog.json`
+  (estructura de carpetas/archivos, mismo JSON del wdcat) y
+  `tdlib/**` (sesión de Telegram).
+- Compatibilidad: el contenedor y el cifrado son los de mediatel,
+  pero **una copia .cloudtel no se importa en mediatel ni una
+  .mediatel se importa en cloudtel**: los datos difieren (catálogo
+  de carpetas frente a histórico multimedia) y cada app rechaza
+  la copia de la otra con un mensaje claro.
+
 ## Compilación
 
 GitHub Actions (`android-apk.yml`): JDK 17, Gradle 9.3.1,
 `assembleRelease`, publica la APK en la Release `apk-latest` como
-`cloudtel-1.0.0.apk`. La APK va firmada con la clave debug, como mediatel.
+`cloudtel-<versión>.apk`. La APK va firmada con la clave debug, como mediatel.
 Sin telemetría y `allowBackup=false`. Español/inglés según el sistema.
 
-## Workflow pendiente de pegar (403 del conector)
+## Workflow
 
-El conector de GitHub no puede crear archivos en `.github/workflows/`
-(403 Resource not accessible by integration, comprobado el 2026-12-31).
-El workflow completo está en `docs/android-apk.yml` (y copia en
-`android-apk-workflow.yml` en la raíz del repo): en GitHub, **Add file → Create new file**, ruta
-`.github/workflows/android-apk.yml`, pegar su contenido y Commit.
-Al hacerlo, Actions compilará y publicará `cloudtel-1.0.0.apk` en la
-Release `apk-latest`.
+`.github/workflows/android-apk.yml` ya está creado en el repo
+(2026-12-31): cada push a `main` compila y publica la APK en la
+Release `apk-latest`. Copia de referencia en `docs/android-apk.yml`.
