@@ -13,9 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -32,9 +30,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,9 +64,13 @@ private fun fmtDate(ts: Long): String =
     if (ts <= 0) "" else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(ts))
 private val Blue = Color(0xFF2F7CF6)
 private val Lilac = Color(0xFF9B7EDE)
-private val Ink = Color(0xFF16233B)
-private val Muted = Color(0xFF7A8799)
-private val CardBg = Color(0xFFF4F8FE)
+private val Ink = Color(0xFF1C1C1E)
+private val Muted = Color(0xFF8E8E93)
+private val CardBg = Color.White
+private val IosBg = Color(0xFFF2F2F7)
+private val IosSearch = Color(0xFFE9E9EB)
+private val IosSep = Color(0xFFE5E5EA)
+private val IosGreen = Color(0xFF34C759)
 private val LilacBg = Color(0xFFEFF0FE)
 private val FolderColors = listOf(Color(0xFF4DA3FF), Color(0xFF9B7EDE),
     Color(0xFF3FBF7F), Color(0xFFFFB84D), Color(0xFFFF7A93))
@@ -147,21 +148,6 @@ private fun NodeIcon(n: Node, size: Int = 52) {
         Text(iconFor(n), fontSize = (size * 0.5).sp)
     }
 }
-@Composable
-private fun StorageRing(pct: Int) {
-    Box(Modifier.size(118.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 15.dp.toPx()
-            drawArc(Color(0xFFE8EEF7), -90f, 360f, false,
-                style = Stroke(stroke, cap = StrokeCap.Round))
-            drawArc(Blue, -90f, 360f * pct / 100f, false,
-                style = Stroke(stroke, cap = StrokeCap.Round))
-            drawArc(Lilac, -90f + 360f * pct / 100f, 28f, false,
-                style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        Text("$pct%", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
-    }
-}
 private fun iconFor(n: Node): String {
     if (n.isDir) return "📁"
     val ext = n.name.substringAfterLast('.', "").lowercase()
@@ -183,10 +169,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
-                primary = Blue, background = Color.White,
+                primary = Blue, background = IosBg,
                 surface = Color.White, onBackground = Ink,
                 onSurface = Ink, surfaceVariant = CardBg,
-                onSurfaceVariant = Muted, outline = Color(0xFFDCE6F2))) { Root() }
+                onSurfaceVariant = Muted, outline = IosSep)) { Root() }
         }
     }
 }
@@ -267,7 +253,7 @@ private fun Root() {
         }
         currentId = "root"; showTrash = false; refresh++
     }
-    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(IosBg).statusBarsPadding()) {
         if (status.isNotEmpty()) Row(Modifier.fillMaxWidth()
             .background(CardBg).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +275,7 @@ private fun Root() {
                             Text("👤", fontSize = 22.sp) }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(t("Perfil", "Profile"), fontSize = 28.sp,
+                            Text(t("Perfil", "Profile"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
                                 fontWeight = FontWeight.Bold, color = Ink)
                             Text(t("Cuenta, cifrado y almacenamientos",
                                    "Account, encryption and storages"),
@@ -316,8 +302,10 @@ private fun Root() {
                     false, homeQuery)
             }
         }
-        Row(Modifier.fillMaxWidth().background(Color.White)
-            .border(1.dp, Color(0xFFEDF2F9)).padding(vertical = 8.dp)) {
+        HorizontalDivider(color = IosSep, thickness = 0.5.dp)
+        Row(Modifier.fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.94f))
+            .navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
             for ((id, icon, label) in listOf(
                 Triple("home", "🏠", t("Inicio", "Home")),
                 Triple("files", "📁", t("Archivos", "Files")),
@@ -328,7 +316,7 @@ private fun Root() {
                     .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(icon, fontSize = 22.sp)
-                    Text(label, fontSize = 12.sp,
+                    Text(label, fontSize = 11.sp,
                         color = if (screen == id) Blue else Muted,
                         fontWeight = if (screen == id) FontWeight.Bold
                                      else FontWeight.Normal)
@@ -346,7 +334,7 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
     var open by remember { mutableStateOf(false) }
     val primary = Service.primaryChat(ctx)
     val active = chats.find { it.chatId == activeChat }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+    Column(Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
         .background(CardBg).clickable { open = true }.padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CloudLogo(36)
@@ -388,19 +376,11 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
                         t("Todos los almacenamientos", "All storages")) {
                         selectStorage(0); open = false }
                     for (ch in chats) {
-                        val count = catalog.nodes.count {
-                            !it.isDir && !it.trashed &&
-                                belongsTo(catalog, it, ch.chatId) }
-                        val bytes = catalog.nodes.filter {
-                            !it.isDir && !it.trashed &&
-                                belongsTo(catalog, it, ch.chatId) }.sumOf { it.size }
                         MenuItem((if (activeChat == ch.chatId) "✓ " else "") +
                             chatIcon(ch.kind) + " " + ch.displayName + " · " +
                             ch.kind +
                             (if (ch.chatId == primary) " · ⭐ " +
-                                t("principal", "primary") else "") +
-                            "\n$count " + t("archivos", "files") + " · " +
-                            fmtSize(bytes)) {
+                                t("principal", "primary") else "")) {
                             selectStorage(ch.chatId); open = false }
                     }
                     if (chats.isEmpty()) Text(t(
@@ -454,11 +434,6 @@ private fun HomeScreen(
             (query.isBlank() || it.name.contains(query, true)) }
     }
     val recents = files.sortedByDescending { it.modifiedAt }.take(5)
-    val allFiles = files.filter { !it.isDir }
-    val mediaBytes = allFiles.filter { isMedia(it) }.sumOf { it.size }
-    val otherBytes = allFiles.filter { !isMedia(it) }.sumOf { it.size }
-    val total = mediaBytes + otherBytes
-    val pct = if (total > 0) (mediaBytes * 100 / total).toInt() else 0
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -467,7 +442,7 @@ private fun HomeScreen(
                 CloudLogo(52)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(t("Nube", "Cloud"), fontSize = 32.sp,
+                    Text(t("Nube", "Cloud"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
                         fontWeight = FontWeight.Bold, color = Ink)
                     Text("cloudtel · " + t("Tus archivos, siempre contigo",
                         "Your files, always with you"), color = Muted)
@@ -483,10 +458,10 @@ private fun HomeScreen(
             OutlinedTextField(query, setQuery, singleLine = true,
                 placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
                     "Search files, folders...")) },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = Color(0xFFF1F4F9),
-                    focusedContainerColor = Color(0xFFF1F4F9),
+                    unfocusedContainerColor = IosSearch,
+                    focusedContainerColor = IosSearch,
                     unfocusedBorderColor = Color.Transparent,
                     focusedBorderColor = Blue),
                 modifier = Modifier.fillMaxWidth())
@@ -506,8 +481,8 @@ private fun HomeScreen(
                    "No files here yet. Tap ＋ to upload."), color = Muted)
         }
         items(recents, key = { it.id }) { n ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(CardBg)
+            Row(Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp)).background(CardBg)
                 .clickable { if (n.isDir) openFolder(n.id) else goFiles() }
                 .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 NodeIcon(n)
@@ -529,46 +504,9 @@ private fun HomeScreen(
             }
         }
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(CardBg).padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Almacenamiento", "Storage"), fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold, color = Ink,
-                        modifier = Modifier.weight(1f))
-                    Text(fmtSize(total) + " " + t("en Telegram", "on Telegram"),
-                        color = Muted, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StorageRing(pct)
-                    Spacer(Modifier.width(18.dp))
-                    Column(Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for ((color, label, bytes) in listOf(
-                            Triple(Blue, t("Archivos", "Files"), otherBytes),
-                            Triple(Lilac, t("Fotos y vídeos", "Photos and videos"),
-                                mediaBytes),
-                            Triple(Color(0xFFD7E0EE),
-                                t("Total usado", "Total used"), total))) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(11.dp)
-                                    .clip(RoundedCornerShape(50)).background(color))
-                                Spacer(Modifier.width(8.dp))
-                                Text(label, color = Ink, fontSize = 14.sp,
-                                    modifier = Modifier.weight(1f))
-                                Text(fmtSize(bytes), color = Muted, fontSize = 14.sp)
-                            }
-                        }
-                        Text("${allFiles.size} " + t("archivos · anillo: % de " +
-                            "fotos y vídeos", "files · ring: % photos and videos"),
-                            color = Muted, fontSize = 12.sp)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { sync() }, enabled = !busy) {
-                    Text("⟳ " + t("Sincronizar wdcat del principal ⭐",
-                        "Sync primary ⭐ wdcat"), color = Blue) }
-            }
+            TextButton(onClick = { sync() }, enabled = !busy) {
+                Text("⟳ " + t("Sincronizar wdcat cifrado del principal ⭐",
+                    "Sync primary ⭐ encrypted wdcat"), color = Blue) }
         }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
@@ -604,33 +542,6 @@ private fun HomeScreen(
             confirmButton = {},
             dismissButton = { TextButton(onClick = { plusMenu = false }) {
                 Text(t("Cancelar", "Cancel")) } })
-    }
-    run {
-        val all = catalog.nodes.filter { !it.isDir && !it.trashed &&
-            belongsTo(catalog, it, activeChat) }
-        val totalB = all.sumOf { it.size }
-        val mediaB = all.filter { isMedia(it) }.sumOf { it.size }
-        val pctB = if (totalB > 0) (mediaB * 100 / totalB).toInt() else 0
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(CardBg).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            CloudLogo(36)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t("Almacenamiento", "Storage"), fontWeight = FontWeight.Bold,
-                    color = Ink)
-                Text(fmtSize(totalB) + " " + t("en Telegram", "on Telegram"),
-                    color = Muted, fontSize = 13.sp)
-            }
-            Box(Modifier.width(110.dp).height(8.dp)
-                .clip(RoundedCornerShape(50)).background(Color(0xFFDCE6F2))) {
-                Box(Modifier.fillMaxHeight()
-                    .fillMaxWidth(pctB / 100f).background(Blue)) }
-            Spacer(Modifier.width(10.dp))
-            Text("$pctB%", color = Muted)
-        }
-        Spacer(Modifier.height(10.dp))
     }
     if (newFolder) {
         var name by remember { mutableStateOf("") }
@@ -753,7 +664,7 @@ private fun FilesScreen(
                 Text("👤", fontSize = 22.sp) }
             Spacer(Modifier.width(12.dp))
             Text(if (onlyFavorites) t("Favoritos", "Favorites")
-                 else t("Archivos", "Files"), fontSize = 30.sp,
+                 else t("Archivos", "Files"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
                 fontWeight = FontWeight.Bold, color = Ink,
                 modifier = Modifier.weight(1f))
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
@@ -779,17 +690,17 @@ private fun FilesScreen(
         OutlinedTextField(query.trimStart(), { query = it }, singleLine = true,
             placeholder = { Text("🔍 " + t("Buscar archivos, carpetas...",
                 "Search files, folders...")) },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = Color(0xFFF1F4F9),
-                focusedContainerColor = Color(0xFFF1F4F9),
+                unfocusedContainerColor = IosSearch,
+                focusedContainerColor = IosSearch,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderColor = Blue),
             modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFFF1F4F9)).padding(4.dp)) {
+                .background(IosSearch).padding(4.dp)) {
                 for ((isGrid, icon) in listOf(false to "☰", true to "▦")) {
                     Box(Modifier.clip(RoundedCornerShape(18.dp))
                         .background(if (grid == isGrid) Color.White
@@ -803,7 +714,7 @@ private fun FilesScreen(
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFFF1F4F9)).clickable {
+                .background(IosSearch).clickable {
                     sort = when (sort) { "date" -> "name"; "name" -> "size"
                         else -> "date" }
                     Store.put(ctx, "sort", sort)
@@ -913,7 +824,8 @@ private fun FilesScreen(
                         }
                         TextButton(onClick = { menuFor = n }) { Text("⋮", color = Muted, fontSize = 20.sp) }
                     }
-                    HorizontalDivider(color = Color(0xFFEDF2F9))
+                    HorizontalDivider(color = IosSep, thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 80.dp))
                 }
             }
         }
@@ -1230,7 +1142,8 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                 "Chunk size in MB (75 by default)")) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(rotation, { rotation = it })
+            Switch(rotation, { rotation = it }, colors = SwitchDefaults.colors(
+                        checkedTrackColor = IosGreen, checkedThumbColor = Color.White))
             Text(t("Repartir archivos en rotación entre canales",
                    "Rotate files across channels"), color = Ink)
         }
@@ -1243,12 +1156,12 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Spacer(Modifier.height(18.dp))
         Text(t("Almacenamiento: canales, grupos y contactos", "Storage: channels, groups and contacts"), fontSize = 20.sp,
             fontWeight = FontWeight.Bold, color = Ink)
-        Text(t("El primer canal (principal) guarda wdcat.bin y wdcat.json. " +
-                "wdcat.json va en claro para servidor WebDAV: los nombres se ven, " +
-                "los archivos siguen cifrados .bin.",
-               "The first (primary) channel stores wdcat.bin and wdcat.json. " +
-                "wdcat.json is plain for a WebDAV server: names are visible, " +
-                "files stay encrypted .bin."),
+        Text(t("El primer canal (principal) guarda wdcat.bin y wdcat.json, " +
+                "ambos cifrados: en el chat de Telegram no se lee ni la " +
+                "estructura ni los nombres.",
+               "The first (primary) channel stores wdcat.bin and wdcat.json, " +
+                "both encrypted: neither structure nor names are readable " +
+                "in the Telegram chat."),
             color = Muted, fontSize = 13.sp)
         for ((i, ch) in chats.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically,

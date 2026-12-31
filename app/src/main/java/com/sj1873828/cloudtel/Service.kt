@@ -54,7 +54,7 @@ object Service {
             return null
         }
         Td.openChat(chatId)
-        progress("Buscando wdcat.bin en el canal…")
+        progress("Buscando wdcat cifrado en el canal…")
         var fromId = 0L
         var scanned = 0
         lastCatalogFound = false
@@ -64,7 +64,7 @@ object Service {
             for (m in msgs) {
                 scanned++
                 val name = Td.docName(m.content)
-                if (isWdcat(name)) {
+                if (isWdcat(name) || isWdcatJson(name)) {
                     lastCatalogFound = true
                     try {
                         val f = Td.downloadWhole(chatId, m.id)
@@ -74,7 +74,7 @@ object Service {
                         progress("Catálogo cargado: ${cat.nodes.size} elementos")
                         return cat
                     } catch (e: Exception) {
-                        lastCatalogError = "wdcat.bin encontrado pero no descifra: " +
+                        lastCatalogError = "wdcat encontrado pero no descifra: " +
                             "revisa la contraseña (${e.message})"
                     }
                 }
@@ -82,7 +82,7 @@ object Service {
             fromId = msgs.last().id
             if (msgs.size < 100) break
         }
-        if (!lastCatalogFound) lastCatalogError = "Canal nuevo sin wdcat.bin todavía"
+        if (!lastCatalogFound) lastCatalogError = "Canal nuevo sin wdcat todavía"
         return null
     }
 
@@ -94,9 +94,14 @@ object Service {
         Store.saveCatalog(ctx, cat)
         if (chatId == 0L || pass.isEmpty()) return
         if (!Td.ensure(ctx, 60_000)) throw Exception("Telegram no está listo")
-        progress("Publicando wdcat.json y wdcat.bin…")
+        progress("Publicando wdcat.json y wdcat.bin cifrados…")
+        // wdcat.json también va cifrado (WDCAT + WDF1 en streaming):
+        // en el chat de Telegram no se lee ni la estructura ni los nombres.
         val jsonTmp = File(ctx.cacheDir, "wdcat.json")
-        jsonTmp.outputStream().buffered().use { cat.writeJson(it) }
+        jsonTmp.outputStream().buffered().use { raw ->
+            raw.write("WDCAT".toByteArray()); raw.write(byteArrayOf(1, 0, 0))
+            Crypto.Encrypt1OutputStream(raw, pass).use { enc -> cat.writeJson(enc) }
+        }
         val binTmp = File(ctx.cacheDir, "wdcat.bin")
         binTmp.outputStream().buffered().use { raw ->
             raw.write("WDCAT".toByteArray()); raw.write(byteArrayOf(1, 0, 0))

@@ -131,14 +131,34 @@ object Crypto {
         out.flush()
     }
 
+    // Descifra wdcat.bin y wdcat.json: ambos van cifrados en Telegram
+    // (cabecera WDCAT + WDF1, o WDF1 directo). Compatibilidad hacia
+    // atrás: un wdcat.json antiguo en claro (empieza por '{') se lee igual.
     fun wdcatDecodeFile(file: File, password: String): String {
+        val head = ByteArray(8)
         file.inputStream().buffered().use { input ->
-            val head = ByteArray(8); var read = 0
+            var read = 0
             while (read < 8) {
                 val n = input.read(head, read, 8 - read)
-                require(n > 0) { "No es wdcat.bin" }; read += n
+                if (n < 0) break; read += n
             }
-            require(String(head, 0, 5) == "WDCAT") { "No es wdcat.bin" }
+        }
+        val isPlainJson = head.any { it == '{'.code.toByte() } &&
+            head.takeWhile { it == ' '.code.toByte() || it == '\n'.code.toByte() ||
+                it == '\r'.code.toByte() || it == '\t'.code.toByte() }
+                .size < 8 && head[head.indexOfFirst {
+                    it != ' '.code.toByte() && it != '\n'.code.toByte() &&
+                    it != '\r'.code.toByte() && it != '\t'.code.toByte() }] ==
+                '{'.code.toByte()
+        if (isPlainJson) return file.readText(Charsets.UTF_8)
+        file.inputStream().buffered().use { input ->
+            if (String(head, 0, 5) == "WDCAT") {
+                var skipped = 0
+                while (skipped < 8) {
+                    val n = input.skip((8 - skipped).toLong()).toInt()
+                    require(n > 0) { "No es wdcat cifrado" }; skipped += n
+                }
+            } else require(isWdf1(head)) { "No es wdcat cifrado" }
             val plain = Decrypt1InputStream(input, password)
             val out = StringBuilder()
             val reader = plain.bufferedReader(Charsets.UTF_8)

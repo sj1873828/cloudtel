@@ -31,14 +31,25 @@ versiones anteriores cercanas a la cabeza:
 
 - `wdcat.bin`: formato de mediatel, cabecera `WDCAT` + versión 1 + 2 bytes
   de reserva + JSON cifrado WDF1 en streaming.
-- `wdcat.json`: el mismo JSON **en claro**, pensado para que un servidor o
-  página WebDAV lo lea y reconstruya el árbol sin descifrar. Ojo: en
-  wdcat.json se ven los nombres de carpetas y archivos; el contenido sigue
-  cifrado `.bin` y sin la contraseña no se puede leer.
+- `wdcat.json`: el mismo JSON, pero **también cifrado** igual que
+  `wdcat.bin` (cabecera `WDCAT` + versión 1 + 2 bytes de reserva + JSON
+  cifrado WDF1 en streaming, con la contraseña de cifrado). En el chat de
+  Telegram ninguno de los dos se puede leer: ni la estructura ni los
+  nombres de carpetas y archivos. Solo queda visible el nombre del
+  archivo (`wdcat.json` / `wdcat.bin`), sin caption ni títulos en claro.
 
-Al sincronizar, la app busca el `wdcat.bin` más reciente en el canal
-principal, lo descifra en streaming y reconstruye el árbol. Si no hay
-ninguno, crea el catálogo vacío y lo publica.
+Un servidor o página WebDAV que quiera usar `wdcat.json` necesita la
+contraseña de cifrado: salta la cabecera de 8 bytes `WDCAT\x01\x00\x00` y
+descifra el resto como WDF1 (AES-256-GCM, clave PBKDF2-HMAC-SHA256 con
+120.000 iteraciones, sal de 16 bytes y nonce de 12 tras la marca `WDF1`,
+AAD `wdFotos-telegram-v1`); el resultado es el JSON de abajo.
+
+Al sincronizar, la app busca el wdcat más reciente (`wdcat.bin` o
+`wdcat.json`) en el canal principal, lo descifra en streaming y
+reconstruye el árbol. Compatibilidad hacia atrás: un `wdcat.json` antiguo
+en claro se sigue leyendo, y al publicar se sustituye por la versión
+cifrada borrando las anteriores cercanas a la cabeza. Si no hay ninguno,
+crea el catálogo vacío y lo publica cifrado.
 
 ### Formato del JSON
 
