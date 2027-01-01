@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -77,14 +78,19 @@ private fun fmtSize(n: Long): String = when {
 }
 private fun fmtDate(ts: Long): String =
     if (ts <= 0) "" else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(ts))
-private val Blue = Color(0xFF2F7CF6)
+// Tema tipo Fossify File Manager (Ángel, 2027-01-01):
+// fondo claro, buscador azul claro redondeado, carpetas azules.
+private val Blue = Color(0xFF5B8CC0)
+private val FolderBlue = Color(0xFF8FB3D9)
 private val Lilac = Color(0xFF9B7EDE)
-private val Ink = Color(0xFF1C1C1E)
-private val Muted = Color(0xFF8E8E93)
+private val Ink = Color(0xFF102A43)
+private val Muted = Color(0xFF6B7C8D)
 private val CardBg = Color.White
-private val IosBg = Color(0xFFF2F2F7)
-private val IosSearch = Color(0xFFE9E9EB)
-private val IosSep = Color(0xFFE5E5EA)
+private val IosBg = Color(0xFFFBFDFF)
+private val IosSearch = Color(0xFFDCE9F5)
+private val IosSep = Color(0xFFD8E4F0)
+private val FossifyBar = Color(0xFFE6EFF8)
+private val FossifyDialog = Color(0xFFEDEAF6)
 private val IosGreen = Color(0xFF34C759)
 private val LilacBg = Color(0xFFEFF0FE)
 private val FolderColors = listOf(Color(0xFF4DA3FF), Color(0xFF9B7EDE),
@@ -138,6 +144,28 @@ private fun belongsTo(catalog: Catalog, n: Node, chatId: Long): Boolean {
         return walk(n.id)
     }
     return false
+}
+
+// Orden natural: partes numéricas por su valor (foto2 antes que foto10).
+private fun naturalCompare(a: String, b: String, numeric: Boolean): Int {
+    if (!numeric) return a.lowercase().compareTo(b.lowercase())
+    var i = 0; var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            var i2 = i; while (i2 < a.length && a[i2].isDigit()) i2++
+            var j2 = j; while (j2 < b.length && b[j2].isDigit()) j2++
+            val na = a.substring(i, i2).trimStart('0')
+            val nb = b.substring(j, j2).trimStart('0')
+            if (na.length != nb.length) return na.length - nb.length
+            val c = na.compareTo(nb); if (c != 0) return c
+            i = i2; j = j2
+        } else {
+            val c = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (c != 0) return c
+            i++; j++
+        }
+    }
+    return (a.length - i) - (b.length - j)
 }
 
 // Iconos estilo iOS / SF Symbols: trazo fino redondeado dibujado en Compose.
@@ -218,6 +246,9 @@ private fun SfIcon(kind: String, tint: Color = Blue, size: Int = 24) {
             "grid" -> { rrect(.18f,.18f,.28f,.28f,.07f); rrect(.54f,.18f,.28f,.28f,.07f)
                 rrect(.18f,.54f,.28f,.28f,.07f); rrect(.54f,.54f,.28f,.28f,.07f) }
             "clock" -> { circle(.5f,.5f,.34f); line(.5f,.5f,.5f,.32f); line(.5f,.5f,.66f,.58f) }
+            "sort" -> { line(.18f,.30f,.82f,.30f); line(.18f,.52f,.64f,.52f); line(.18f,.74f,.46f,.74f) }
+            "storage" -> { rrect(.18f,.20f,.64f,.20f,.08f); rrect(.18f,.46f,.64f,.20f,.08f)
+                rrect(.18f,.72f,.64f,.14f,.07f) }
             "check" -> path { moveTo(w*.22f,h*.54f); lineTo(w*.42f,h*.74f); lineTo(w*.80f,h*.28f) }
             "eye" -> { path { moveTo(w*.14f,h*.5f); quadraticTo(w*.5f,h*.16f,w*.86f,h*.5f)
                     quadraticTo(w*.5f,h*.84f,w*.14f,h*.5f) }
@@ -351,19 +382,42 @@ private fun CloudLogo(size: Int = 44) {
     }
 }
 @Composable
+private fun FolderGlyph(width: Int = 56) {
+    Canvas(Modifier.width(width.dp).height((width * 0.78f).toInt().dp)) {
+        val w = size.width; val h = size.height
+        val path = Path().apply {
+            moveTo(w * .02f, h * .22f); lineTo(w * .38f, h * .22f)
+            lineTo(w * .50f, h * .38f); lineTo(w * .98f, h * .38f)
+            lineTo(w * .98f, h * .92f); lineTo(w * .02f, h * .92f); close()
+        }
+        drawPath(path, FolderBlue)
+    }
+}
+@Composable
 private fun NodeIcon(n: Node, size: Int = 52) {
+    if (n.isDir) {
+        Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+            FolderGlyph((size * 1.15f).toInt())
+        }
+        return
+    }
     val bg = when {
-        n.isDir -> FolderColors[(n.name.hashCode() and 0x7fffffff) % FolderColors.size]
-        extOf(n) == "pdf" -> Color(0xFFF0524F)
-        extOf(n) in setOf("ppt","pptx","key","odp") -> Color(0xFFF5A623)
-        extOf(n) in setOf("xls","xlsx","csv","ods") -> Color(0xFF3FBF7F)
+        extOf(n) == "pdf" -> Color(0xFFF6D7D7)
+        extOf(n) in setOf("ppt","pptx","key","odp") -> Color(0xFFFBE8C8)
+        extOf(n) in setOf("xls","xlsx","csv","ods") -> Color(0xFFD7F0E2)
+        isMedia(n) -> Color(0xFFE7E2FA)
+        extOf(n) in setOf("zip","rar","7z","tar","gz") -> Color(0xFFE2E8F0)
+        else -> IosSearch
+    }
+    val fg = when {
+        extOf(n) == "pdf" -> Color(0xFFC0392B)
+        extOf(n) in setOf("xls","xlsx","csv","ods") -> Color(0xFF1E7A4C)
         isMedia(n) -> Lilac
-        extOf(n) in setOf("zip","rar","7z","tar","gz") -> Color(0xFF8A94A6)
         else -> Blue
     }
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(bg),
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(bg),
         contentAlignment = Alignment.Center) {
-        SfIcon(kindFor(n), Color.White, (size * 0.58).toInt())
+        SfIcon(kindFor(n), fg, (size * 0.58).toInt())
     }
 }
 class MainActivity : ComponentActivity() {
@@ -387,7 +441,7 @@ private fun Root() {
     var refresh by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var screen by remember { mutableStateOf("home") }
+    var screen by remember { mutableStateOf("files") }
     var activeChat by remember { mutableLongStateOf(Store.getLong(ctx, "active_chat", 0)) }
     var homeQuery by remember { mutableStateOf("") }
     var currentId by remember { mutableStateOf("root") }
@@ -490,10 +544,10 @@ private fun Root() {
                         modifier = Modifier.padding(vertical = 12.dp)) {
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                             .background(LilacBg), contentAlignment = Alignment.Center) {
-                            SfIcon("person", Lilac, 24) }
+                            SfIcon("storage", Blue, 24) }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(t("Perfil", "Profile"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
+                            Text(t("Almacenamiento", "Storage"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
                                 fontWeight = FontWeight.Bold, color = Ink)
                             Text(t("Cuenta, cifrado y almacenamientos",
                                    "Account, encryption and storages"),
@@ -512,36 +566,34 @@ private fun Root() {
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    true, homeQuery, { sync() })
+                    true, homeQuery, { sync() }, { screen = "settings" })
                 else -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    false, homeQuery, { sync() })
+                    false, homeQuery, { sync() }, { screen = "settings" })
             }
         }
-        HorizontalDivider(color = IosSep, thickness = 0.5.dp)
         Row(Modifier.fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.94f))
+            .background(FossifyBar)
             .navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
             for ((id, icon, label) in listOf(
-                Triple("home", "home", t("Inicio", "Home")),
                 Triple("files", "folder", t("Archivos", "Files")),
-                Triple("fav", "star", t("Favoritos", "Favorites")),
-                Triple("settings", "person", t("Perfil", "Profile")))) {
+                Triple("home", "clock", t("Recientes", "Recent")),
+                Triple("settings", "storage", t("Almacenamiento", "Storage")))) {
+                val selectedTab = screen == id || (id == "files" && screen == "fav")
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .clickable { screen = id; if (id == "files") showTrash = false }
                     .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    SfIcon(icon, if (screen == id) Blue else Muted, 25)
+                    SfIcon(icon, if (selectedTab) Blue else Ink, 25)
                     Text(label, fontSize = 11.sp,
-                        color = if (screen == id) Blue else Muted,
-                        fontWeight = if (screen == id) FontWeight.Bold
+                        color = if (selectedTab) Blue else Ink,
+                        fontWeight = if (selectedTab) FontWeight.Bold
                                      else FontWeight.Normal)
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -563,31 +615,18 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
     var open by remember { mutableStateOf(false) }
     val primary = Service.primaryChat(ctx)
     val active = chats.find { it.chatId == activeChat }
-    Column(Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
-        .background(CardBg).clickable { open = true }.padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CloudLogo(36)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t("Almacenamiento activo", "Active storage"),
-                    fontSize = 12.sp, color = Muted)
-                Text(if (active == null) t("Todos los almacenamientos",
-                        "All storages")
-                     else active.displayName +
-                        " · " + active.kind +
-                        if (active.chatId == primary) " · " +
-                            t("principal", "primary") else "",
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (active == null) t(
-                        "Ves todo; las subidas van al destino de Ajustes",
-                        "You see everything; uploads use the Settings target")
-                     else t("Ves este almacenamiento y las subidas van a él",
-                            "You see this storage and uploads go to it"),
-                    fontSize = 12.sp, color = Muted)
-            }
-            SfIcon("chevdown", Blue, 20)
-        }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
+        .background(FossifyDialog)
+        .clickable { open = true }.padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (active == null) t("Nube · Todos los almacenamientos",
+                "Cloud · All storages")
+             else active.displayName +
+                if (active.chatId == primary) " · " +
+                    t("principal", "primary") else "",
+            fontSize = 16.sp, color = Ink, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        SfIcon("chevdown", Muted, 18)
     }
     if (open) {
         AlertDialog(onDismissRequest = { open = false },
@@ -621,6 +660,36 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
             dismissButton = {
                 TextButton(onClick = { open = false }) {
                     Text(t("Cerrar", "Close")) } })
+    }
+}
+
+@Composable
+private fun FossifySearchBar(query: String, setQuery: (String) -> Unit,
+    onSort: (() -> Unit)? = null, onStar: (() -> Unit)? = null,
+    starActive: Boolean = false, onDots: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(50))
+        .background(IosSearch).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        SfIcon("search", Ink, 22)
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(t("Buscar", "Search"),
+                color = Muted, fontSize = 17.sp)
+            BasicTextField(query, setQuery, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    color = Ink, fontSize = 17.sp),
+                modifier = Modifier.fillMaxWidth())
+        }
+        if (onSort != null) Box(Modifier.size(40.dp)
+            .clip(RoundedCornerShape(50)).clickable { onSort() },
+            contentAlignment = Alignment.Center) { SfIcon("sort", Ink, 22) }
+        if (onStar != null) Box(Modifier.size(40.dp)
+            .clip(RoundedCornerShape(50)).clickable { onStar() },
+            contentAlignment = Alignment.Center) {
+            SfIcon("star", if (starActive) Blue else Ink, 22) }
+        if (onDots != null) Box(Modifier.size(40.dp)
+            .clip(RoundedCornerShape(50)).clickable { onDots() },
+            contentAlignment = Alignment.Center) { SfIcon("dots", Ink, 22) }
     }
 }
 
@@ -662,7 +731,8 @@ private fun HomeScreen(
         catalog.nodes.filter { !it.trashed && belongsTo(catalog, it, activeChat) &&
             (query.isBlank() || it.name.contains(query, true)) }
     }
-    val recents = files.sortedByDescending { it.modifiedAt }.take(5)
+    val recents = files.sortedByDescending { it.modifiedAt }.take(20)
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -693,25 +763,10 @@ private fun HomeScreen(
                         overflow = TextOverflow.Ellipsis)
                 }
                 SyncRoundButton(busy, sync)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
-                    .background(Color(0xFFE3EEFD)).clickable { plusMenu = true },
-                    contentAlignment = Alignment.Center) {
-                    SfIcon("plus", Blue, 22) }
             }
         }
-        item {
-            OutlinedTextField(query, setQuery, singleLine = true,
-                placeholder = { Text(t("Buscar archivos, carpetas...",
-                    "Search files, folders...")) },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = IosSearch,
-                    focusedContainerColor = IosSearch,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedBorderColor = Blue),
-                modifier = Modifier.fillMaxWidth())
-        }
+        item { FossifySearchBar(query, setQuery,
+            onDots = { plusMenu = true }) }
         item { StorageSelector(catalog, activeChat, selectStorage, refresh) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -727,10 +782,10 @@ private fun HomeScreen(
                    "No files here yet. Tap ＋ to upload."), color = Muted)
         }
         items(recents, key = { it.id }) { n ->
-            Row(Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp)).background(CardBg)
+            Row(Modifier.fillMaxWidth()
                 .clickable { if (n.isDir) openFolder(n.id) else goFiles() }
-                .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 NodeIcon(n)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -771,8 +826,14 @@ private fun HomeScreen(
                 }
                 SfIcon("chevron", Lilac, 20)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(90.dp))
         }
+    }
+    Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        .size(64.dp).shadow(6.dp, RoundedCornerShape(18.dp))
+        .clip(RoundedCornerShape(18.dp)).background(Blue)
+        .clickable { plusMenu = true }, contentAlignment = Alignment.Center) {
+        SfIcon("plus", Color.White, 28) }
     }
     if (plusMenu) {
         AlertDialog(onDismissRequest = { plusMenu = false },
@@ -819,12 +880,36 @@ private fun FilesScreen(
     run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit,
     activeChat: Long = 0, selectStorage: (Long) -> Unit = {},
     onlyFavorites: Boolean = false, initialQuery: String = "",
-    sync: () -> Unit = {}
+    sync: () -> Unit = {}, goSettings: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf(initialQuery) }
     var sort by remember { mutableStateOf(Store.get(ctx, "sort", "name")) }
+    var sortAsc by remember { mutableStateOf(Store.getBool(ctx, "sort_asc", true)) }
+    var sortNumeric by remember { mutableStateOf(Store.getBool(ctx, "sort_numeric", true)) }
     var grid by remember { mutableStateOf(Store.getBool(ctx, "grid", false)) }
+    var showSort by remember { mutableStateOf(false) }
+    var showView by remember { mutableStateOf(false) }
+    var showPlus by remember { mutableStateOf(false) }
+    var showDots by remember { mutableStateOf(false) }
+    var favOnly by remember { mutableStateOf(onlyFavorites) }
+    // Vista y orden por carpeta (Fossify: «Solo para esta carpeta»).
+    LaunchedEffect(currentId) {
+        val fk = if (currentId == "root") "root" else currentId
+        if (Store.get(ctx, "view_set_$fk").isNotEmpty())
+            grid = Store.getBool(ctx, "view_$fk", false)
+        else grid = Store.getBool(ctx, "grid", false)
+        val sk = Store.get(ctx, "sort_$fk")
+        if (sk.isNotEmpty()) {
+            sort = sk
+            sortAsc = Store.getBool(ctx, "sort_asc_$fk", true)
+            sortNumeric = Store.getBool(ctx, "sort_numeric_$fk", true)
+        } else {
+            sort = Store.get(ctx, "sort", "name")
+            sortAsc = Store.getBool(ctx, "sort_asc", true)
+            sortNumeric = Store.getBool(ctx, "sort_numeric", true)
+        }
+    }
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<Node?>(null) }
@@ -902,119 +987,64 @@ private fun FilesScreen(
         }
     }
 
-    val children = remember(catalog, currentId, query, sort, showTrash, refresh, activeChat, onlyFavorites) {
+    val children = remember(catalog, currentId, query, sort, sortAsc,
+        sortNumeric, showTrash, refresh, activeChat, favOnly) {
         var list = if (showTrash) catalog.nodes.filter { it.trashed }
-            else if (onlyFavorites) catalog.nodes.filter {
+            else if (favOnly) catalog.nodes.filter {
                 !it.trashed && it.favorite }
             else if (query.isNotBlank()) catalog.nodes.filter {
                 !it.trashed && it.name.contains(query, ignoreCase = true) }
             else catalog.nodes.filter { it.parentId == currentId && !it.trashed }
         if (activeChat != 0L) list = list.filter {
             belongsTo(catalog, it, activeChat) }
-        list = when (sort) {
-            "date" -> list.sortedWith(compareByDescending<Node> { it.isDir }
-                .thenByDescending { it.modifiedAt })
-            "size" -> list.sortedWith(compareByDescending<Node> { it.isDir }
-                .thenByDescending { if (it.isDir) folderSize(it.id) else it.size })
-            else -> list.sortedWith(compareByDescending<Node> { it.isDir }
-                .thenBy { it.name.lowercase() })
+        val cmp = Comparator<Node> { a, b ->
+            if (a.isDir != b.isDir) return@Comparator if (a.isDir) -1 else 1
+            val c = when (sort) {
+                "size" -> (if (a.isDir) folderSize(a.id) else a.size)
+                    .compareTo(if (b.isDir) folderSize(b.id) else b.size)
+                "date" -> a.modifiedAt.compareTo(b.modifiedAt)
+                "ext" -> {
+                    val e = extOf(a).compareTo(extOf(b))
+                    if (e != 0) e else naturalCompare(a.name, b.name, sortNumeric)
+                }
+                else -> naturalCompare(a.name, b.name, sortNumeric)
+            }
+            if (sortAsc) c else -c
         }
-        list
+        list.sortedWith(cmp)
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 8.dp)) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
-                .background(LilacBg), contentAlignment = Alignment.Center) {
-                SfIcon("person", Lilac, 24) }
-            Spacer(Modifier.width(12.dp))
-            Text(if (onlyFavorites) t("Favoritos", "Favorites")
-                 else t("Archivos", "Files"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
-                fontWeight = FontWeight.Bold, color = Ink,
-                modifier = Modifier.weight(1f))
-            SyncRoundButton(busy, sync)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
-                .background(Color(0xFFE3EEFD))
-                .clickable { query = if (query.isEmpty()) " " else "" },
-                contentAlignment = Alignment.Center) {
-                SfIcon("search", Blue, 21) }
-        }
-        Spacer(Modifier.height(8.dp))
-        StorageSelector(catalog, activeChat, selectStorage, refresh)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SfIcon("home", Muted, 19)
-            TextButton(onClick = { setTrash(false); setCurrent("root") }) {
-                Text(t("Mi unidad", "My drive"), color = Muted) }
-            if (showTrash) Text("› " + t("Papelera", "Trash"), color = Ink)
-            else for (n in pathOf(currentId)) {
-                Text("›", color = Muted)
-                TextButton(onClick = { setCurrent(n.id) }) {
-                    Text(n.name, color = Ink) }
-            }
-        }
-        OutlinedTextField(query.trimStart(), { query = it }, singleLine = true,
-            placeholder = { Text(t("Buscar archivos, carpetas...",
-                "Search files, folders...")) },
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = IosSearch,
-                focusedContainerColor = IosSearch,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = Blue),
-            modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
+        FossifySearchBar(query.trimStart(), { query = it },
+            onSort = { showSort = true },
+            onStar = { favOnly = !favOnly }, starActive = favOnly,
+            onDots = { showDots = true })
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(22.dp))
-                .background(IosSearch).padding(4.dp)) {
-                for ((isGrid, icon) in listOf(false to "list", true to "grid")) {
-                    Box(Modifier.clip(RoundedCornerShape(18.dp))
-                        .background(if (grid == isGrid) Color.White
-                                    else Color.Transparent)
-                        .clickable { grid = isGrid
-                            Store.putBool(ctx, "grid", grid) }
-                        .padding(horizontal = 16.dp, vertical = 7.dp)) {
-                        SfIcon(icon, if (grid == isGrid) Blue else Muted, 19) }
+            Box(Modifier.weight(1f)) {
+                StorageSelector(catalog, activeChat, selectStorage, refresh)
+            }
+            Spacer(Modifier.width(8.dp))
+            SyncRoundButton(busy, sync)
+        }
+        if (showTrash || favOnly || currentId != "root") {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    setTrash(false); favOnly = false; setCurrent("root") }) {
+                    Text(t("Nube", "Cloud"), color = Muted) }
+                if (showTrash) Text("› " + t("Papelera", "Trash"), color = Ink)
+                else if (favOnly) Text("› " + t("Favoritos", "Favorites"), color = Ink)
+                else for (n in pathOf(currentId)) {
+                    Text("›", color = Muted)
+                    TextButton(onClick = { setCurrent(n.id) }) {
+                        Text(n.name, color = Ink) }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.clip(RoundedCornerShape(22.dp))
-                .background(IosSearch).clickable {
-                    sort = when (sort) { "date" -> "name"; "name" -> "size"
-                        else -> "date" }
-                    Store.put(ctx, "sort", sort)
-                }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(when (sort) {
-                    "date" -> t("Recientes", "Recent")
-                    "size" -> t("Tamaño", "Size")
-                    else -> t("Nombre", "Name") } + " ⌄", color = Ink) }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { uploadLauncher.launch(arrayOf("*/*")) },
-                enabled = !busy, shape = RoundedCornerShape(22.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
-                Text(t("Subir", "Upload")) }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = {
-                val dir = File(ctx.cacheDir, "scan").apply { mkdirs() }
-                val f = File(dir, "escaneo-" + System.currentTimeMillis() + ".jpg")
-                scanFile = f
-                scanLauncher.launch(FileProvider.getUriForFile(ctx,
-                    ctx.packageName + ".files", f))
-            }, enabled = !busy, shape = RoundedCornerShape(22.dp)) {
-                Text(t("Escanear", "Scan"), color = Blue) }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { newFolder = true },
-                shape = RoundedCornerShape(22.dp)) {
-                Text(t("Carpeta", "Folder"), color = Blue) }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { setTrash(!showTrash) },
-                shape = RoundedCornerShape(22.dp)) {
-                Text(t("Papelera", "Trash"), color = Blue) }
-        }
+        Spacer(Modifier.height(6.dp))
         if (selecting) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${selected.size} " + t("seleccionado(s)", "selected"),
                 color = Ink, modifier = Modifier.weight(1f))
@@ -1036,13 +1066,12 @@ private fun FilesScreen(
                     color = Muted)
             }
         } else if (grid) {
-            LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
+            LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(children, key = { it.id }) { n ->
-                    Card(colors = CardDefaults.cardColors(containerColor = CardBg),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.combinedClickable(
+                    Box(Modifier.combinedClickable(
                         onClick = {
                             if (selecting) {
                                 if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
@@ -1054,20 +1083,19 @@ private fun FilesScreen(
                             selecting = true
                             if (n.id !in selected) selected.add(n.id)
                         })) {
-                        Column(Modifier.padding(10.dp),
+                        Column(Modifier.padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            NodeIcon(n, 56)
+                            NodeIcon(n, 64)
+                            Spacer(Modifier.height(6.dp))
                             Text((if (n.id in selected) "☑ " else "") + n.name,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                fontSize = 13.sp)
-                            Text(if (n.isDir) fmtSize(folderSize(n.id)) else fmtSize(n.size),
-                                fontSize = 11.sp, color = Muted)
+                                fontSize = 13.sp, color = Ink)
                         }
                     }
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(children, key = { it.id }) { n ->
                     Row(Modifier.fillMaxWidth()
                         .combinedClickable(
@@ -1093,22 +1121,176 @@ private fun FilesScreen(
                                 color = Ink, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
-                            Text(if (n.isDir) t("Modificado ", "Modified ") +
-                                    relDate(n.modifiedAt).lowercase() + " · " +
-                                    fmtSize(folderSize(n.id))
+                            val count = catalog.nodes.count {
+                                it.parentId == n.id && !it.trashed }
+                            Text(if (n.isDir) "$count " + t(
+                                    if (count == 1) "elemento" else "elementos",
+                                    if (count == 1) "item" else "items")
                                   else fmtSize(n.size) + " · " +
                                     relDate(n.modifiedAt),
-                                fontSize = 13.sp, color = Muted)
+                                fontSize = 14.sp, color = Muted)
                         }
                         TextButton(onClick = { menuFor = n }) { SfIcon("dots", Muted, 20) }
                     }
-                    HorizontalDivider(color = IosSep, thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 80.dp))
+
                 }
             }
         }
     }
+    Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        .size(64.dp).shadow(6.dp, RoundedCornerShape(18.dp))
+        .clip(RoundedCornerShape(18.dp)).background(Blue)
+        .clickable { showPlus = true }, contentAlignment = Alignment.Center) {
+        SfIcon("plus", Color.White, 28) }
+    }
 
+    if (showPlus) {
+        AlertDialog(onDismissRequest = { showPlus = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Añadir", "Add")) },
+            text = { Column {
+                MenuItem(t("Subir archivos", "Upload files")) {
+                    showPlus = false; uploadLauncher.launch(arrayOf("*/*")) }
+                MenuItem(t("Escanear documento", "Scan document")) {
+                    showPlus = false
+                    val dir = File(ctx.cacheDir, "scan").apply { mkdirs() }
+                    val f = File(dir, "escaneo-" + System.currentTimeMillis() + ".jpg")
+                    scanFile = f
+                    scanLauncher.launch(FileProvider.getUriForFile(ctx,
+                        ctx.packageName + ".files", f)) }
+                MenuItem(t("Nueva carpeta", "New folder")) {
+                    showPlus = false; newFolder = true }
+                MenuItem(t("Sincronizar", "Sync")) {
+                    showPlus = false; sync() }
+            } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showPlus = false }) {
+                Text(t("Cancelar", "Cancel")) } })
+    }
+    if (showDots) {
+        AlertDialog(onDismissRequest = { showDots = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Opciones", "Options")) },
+            text = { Column {
+                MenuItem(t("Vista: cuadrícula / lista", "View: grid / list")) {
+                    showDots = false; showView = true }
+                MenuItem(t("Ordenar por…", "Sort by…")) {
+                    showDots = false; showSort = true }
+                MenuItem(t("Favoritos", "Favorites")) {
+                    showDots = false; favOnly = true; setTrash(false) }
+                MenuItem(t("Papelera", "Trash")) {
+                    showDots = false; setTrash(true) }
+                MenuItem(t("Sincronizar wdcat", "Sync wdcat")) {
+                    showDots = false; sync() }
+                MenuItem(t("Almacenamiento y ajustes", "Storage and settings")) {
+                    showDots = false; goSettings() }
+            } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showDots = false }) {
+                Text(t("Cancelar", "Cancel")) } })
+    }
+    if (showView) {
+        var tmpGrid by remember { mutableStateOf(grid) }
+        var onlyFolder by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { showView = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            text = { Column {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { tmpGrid = true }) {
+                    RadioButton(tmpGrid, { tmpGrid = true })
+                    Text(t("Cuadrícula", "Grid"), fontSize = 17.sp, color = Ink) }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { tmpGrid = false }) {
+                    RadioButton(!tmpGrid, { tmpGrid = false })
+                    Text(t("Lista", "List"), fontSize = 17.sp, color = Ink) }
+                HorizontalDivider(color = IosSep,
+                    modifier = Modifier.padding(vertical = 10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onlyFolder = !onlyFolder }) {
+                    Checkbox(onlyFolder, { onlyFolder = it })
+                    Text(t("Solo para esta carpeta", "Only for this folder"),
+                        fontSize = 16.sp, color = Ink) }
+            } },
+            confirmButton = { TextButton(onClick = {
+                grid = tmpGrid
+                val fk = if (currentId == "root") "root" else currentId
+                if (onlyFolder) {
+                    Store.put(ctx, "view_set_$fk", "1")
+                    Store.putBool(ctx, "view_$fk", tmpGrid)
+                } else Store.putBool(ctx, "grid", tmpGrid)
+                showView = false
+            }) { Text(t("De acuerdo", "OK"), color = Blue) } },
+            dismissButton = { TextButton(onClick = { showView = false }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
+    if (showSort) {
+        var tmpSort by remember { mutableStateOf(sort) }
+        var tmpAsc by remember { mutableStateOf(sortAsc) }
+        var tmpNumeric by remember { mutableStateOf(sortNumeric) }
+        var onlyFolder by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { showSort = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Ordenar por", "Sort by"), color = Blue) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                for ((key, label) in listOf(
+                    "name" to t("Nombre", "Name"),
+                    "size" to t("Tamaño", "Size"),
+                    "date" to t("Modificación", "Modified"),
+                    "ext" to t("Extensión", "Extension"))) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { tmpSort = key }) {
+                        RadioButton(tmpSort == key, { tmpSort = key })
+                        Text(label, fontSize = 16.sp, color = Ink) }
+                }
+                HorizontalDivider(color = IosSep,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { tmpAsc = true }) {
+                    RadioButton(tmpAsc, { tmpAsc = true })
+                    Text(t("Ascendente", "Ascending"), fontSize = 16.sp, color = Ink) }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { tmpAsc = false }) {
+                    RadioButton(!tmpAsc, { tmpAsc = false })
+                    Text(t("Descendente", "Descending"), fontSize = 16.sp, color = Ink) }
+                HorizontalDivider(color = IosSep,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { tmpNumeric = !tmpNumeric }) {
+                    Checkbox(tmpNumeric, { tmpNumeric = it })
+                    Text(t("Ordenar partes numéricas por su valor",
+                        "Sort numeric parts by value"),
+                        fontSize = 15.sp, color = Ink) }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onlyFolder = !onlyFolder }) {
+                    Checkbox(onlyFolder, { onlyFolder = it })
+                    Text(t("Solo para esta carpeta", "Only for this folder"),
+                        fontSize = 15.sp, color = Ink) }
+            } },
+            confirmButton = { TextButton(onClick = {
+                sort = tmpSort; sortAsc = tmpAsc; sortNumeric = tmpNumeric
+                val fk = if (currentId == "root") "root" else currentId
+                if (onlyFolder) {
+                    Store.put(ctx, "sort_$fk", tmpSort)
+                    Store.putBool(ctx, "sort_asc_$fk", tmpAsc)
+                    Store.putBool(ctx, "sort_numeric_$fk", tmpNumeric)
+                } else {
+                    Store.put(ctx, "sort", tmpSort)
+                    Store.putBool(ctx, "sort_asc", tmpAsc)
+                    Store.putBool(ctx, "sort_numeric", tmpNumeric)
+                }
+                showSort = false
+            }) { Text(t("De acuerdo", "OK"), color = Blue) } },
+            dismissButton = { TextButton(onClick = { showSort = false }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
     if (newFolder) {
         var name by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = { newFolder = false },

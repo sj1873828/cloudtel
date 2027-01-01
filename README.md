@@ -23,6 +23,16 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Tema y opciones tipo Fossify File Manager (1.0.8): fondo claro,
+  buscador redondeado azul claro con ordenar/favoritos/⋮, ruta en píldora,
+  carpetas azules, vista Cuadrícula/Lista y diálogo «Ordenar por»
+  (Nombre/Tamaño/Modificación/Extensión, Ascendente/Descendente,
+  «Ordenar partes numéricas por su valor»), ambos con «Solo para esta
+  carpeta», lista con «N elementos», botón ＋ flotante azul
+  (Subir/Escanear/Nueva carpeta/Sincronizar) y barra inferior
+  Archivos/Recientes/Almacenamiento. Se conservan «Nube», el icono
+  redondo de sincronización ⟳, Escanear, el reproductor y el doble
+  cifrado.
 - Icono redondo de sincronización en Inicio y Archivos (1.0.7): al tocarlo
   relee el wdcat más reciente del canal y sobrescribe el catálogo local,
   mostrando los últimos archivos subidos o modificados en otro dispositivo.

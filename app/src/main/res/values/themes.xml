@@ -1,7 +1,9 @@
 <resources>
-    <style name="Theme.Cloudtel" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0F172A</item>
-        <item name="android:statusBarColor">#0F172A</item>
-        <item name="android:navigationBarColor">#0F172A</item>
+    <style name="Theme.Cloudtel" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FBFDFF</item>
+        <item name="android:statusBarColor">#FBFDFF</item>
+        <item name="android:navigationBarColor">#E6EFF8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>
