@@ -68,6 +68,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -736,10 +737,14 @@ private fun Root(dark: Boolean, setDark: (Boolean) -> Unit) {
                     r
                 }
                 status = msg; toast(msg)
-            } catch (e: Exception) {
-                status = "⚠ ${e.message}"; toast(status)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                status = "⚠ ${e.message ?: e.javaClass.simpleName}"
+                toast(status)
+            } finally {
+                busy = false; refresh++
             }
-            busy = false; refresh++
         }
     }
     fun sync() = run(t("Sincronizando…", "Syncing…")) {
@@ -2696,17 +2701,33 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()) { uri -> importUri = uri }
 
+    fun reloadFromStore() {
+        apiId = Store.secret(ctx, "api_id")
+        apiHash = Store.secret(ctx, "api_hash")
+        phone = Store.secret(ctx, "phone")
+        encPass = Store.secret(ctx, "encryption_password")
+        encPass2 = Store.secret(ctx, "encryption_password_2")
+        chunk = Service.chunkMb(ctx).toString()
+        rotation = Store.getBool(ctx, "rotation", false)
+        chats = Store.chats(ctx)
+    }
     fun bg(label: String, block: () -> String) {
         if (busy) return; busy = true; setStatus(label)
         scope.launch {
             try {
                 val msg = withContext(Dispatchers.IO) { block() }
                 setStatus(msg); Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                setStatus("⚠ ${e.message}")
-                Toast.makeText(ctx, "⚠ ${e.message}", Toast.LENGTH_LONG).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Ni un OOM ni un error raro dejan «Importando»
+                // fijo: se avisa y los campos se relean de Store
+                // por si la importación aplicó antes de fallar.
+                val m = "⚠ ${e.message ?: e.javaClass.simpleName}"
+                setStatus(m); Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false; authTick++; reloadFromStore(); changed()
             }
-            busy = false; authTick++; changed()
         }
     }
     fun saveSettings() {
@@ -2939,6 +2960,24 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             }, enabled = !busy) {
                 Text(t("Importar copia", "Import backup")) }
         }
+        Spacer(Modifier.height(24.dp))
+        // Versión real del paquete instalado (versionName y
+        // versionCode del APK), nunca un texto fijo.
+        val pkg = remember {
+            try {
+                val info = ctx.packageManager
+                    .getPackageInfo(ctx.packageName, 0)
+                @Suppress("DEPRECATION")
+                val code = if (Build.VERSION.SDK_INT >= 28)
+                    info.longVersionCode
+                else info.versionCode.toLong()
+                (info.versionName ?: "?") to code
+            } catch (e: Exception) { "?" to 0L }
+        }
+        Text("cloudtel ${pkg.first} (${pkg.second})",
+            color = Muted, fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(30.dp))
     }
     if (showExport) {
@@ -3028,31 +3067,35 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                             ?: throw Exception(t("No se pudo abrir el archivo",
                                 "Could not open the file"))
                         val r = input.use {
-                            CloudtelBackup.importFromStream(ctx, it, pwd) }
-                        scope.launch {
-                            apiId = Store.secret(ctx, "api_id")
-                            apiHash = Store.secret(ctx, "api_hash")
-                            phone = Store.secret(ctx, "phone")
-                            encPass = Store.secret(ctx, "encryption_password")
-                            encPass2 = Store.secret(ctx, "encryption_password_2")
-                            chunk = Service.chunkMb(ctx).toString()
-                            rotation = Store.getBool(ctx, "rotation", false)
-                            chats = Store.chats(ctx)
-                            onImported()
-                        }
-                        t("Copia importada y nube reconstruida desde el " +
-                            "wdcat: ${r.channels} canal(es), " +
+                            CloudtelBackup.importFromStream(ctx, it, pwd) { st ->
+                                scope.launch { setStatus(st) } } }
+                        scope.launch { reloadFromStore(); onImported() }
+                        fun yn(b: Boolean) =
+                            if (b) t("sí", "yes") else t("no", "no")
+                        val detail = listOf(
+                            t("teléfono ", "phone ") + yn(r.phoneImported),
+                            t("contraseña de cifrado ",
+                                "encryption password ") +
+                                yn(r.passwordImported),
+                            "api_id/api_hash " + yn(r.apiImported),
+                            t("sesión ", "session ") +
+                                if (r.hasSession)
+                                    t("restaurada", "restored")
+                                else t("sin sesión en la copia",
+                                    "not in backup")
+                        ).joinToString(", ")
+                        t("Copia importada y verificada: " +
+                            "${r.channels} canal(es) guardado(s), " +
+                            "$detail. Nube desde el wdcat: " +
                             "${r.dirs} carpeta(s), ${r.files} archivo(s)" +
                             if (r.wdcatError.isNotEmpty())
-                                ". ⚠ " + r.wdcatError else "" +
-                            if (r.hasSession) ". Sesión restaurada: si " +
-                                "Telegram pide código, ciérrala y ábrela de nuevo."
-                            else "",
-                          "Backup imported: ${r.channels} channel(s), " +
-                            "${r.dirs} folder(s), ${r.files} file(s)" +
-                            if (r.hasSession) ". Session restored: if " +
-                                "Telegram asks for a code, restart the app."
-                            else "")
+                                ". ⚠ " + r.wdcatError else "",
+                          "Backup imported and verified: " +
+                            "${r.channels} channel(s) saved, $detail. " +
+                            "Cloud from wdcat: ${r.dirs} folder(s), " +
+                            "${r.files} file(s)" +
+                            if (r.wdcatError.isNotEmpty())
+                                ". ⚠ " + r.wdcatError else "")
                     }
                 }) { Text(t("Importar", "Import")) }
             },
