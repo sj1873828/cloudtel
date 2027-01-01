@@ -23,6 +23,17 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Ojo 👁 en todos los campos de contraseña para verla al hacer clic (1.0.6).
+- Reproductor propio de audio y vídeo dentro de la app (1.0.6): clic en un
+  archivo de audio o vídeo lo reproduce directamente, descifrando trozo a
+  trozo (WDF1, WDFD con dos contraseñas, WDF2 o claro), sin descargar el
+  archivo entero primero.
+- Botón **Escanear** junto a Subir (1.0.6): foto con la cámara para escanear
+  documentos, guardada cifrada en la carpeta actual de la nube.
+- **Sincronizar todo y reescribir cifrado** en Ajustes (1.0.6): resincroniza
+  todo el contenido; lo no cifrado se cifra y, si se puso una segunda
+  contraseña nueva o se cambió alguna, se reescribe todo con las nuevas
+  contraseñas, guardando cada archivo en el wdcat al terminar.
 
 ## Catálogo: wdcat.bin y wdcat.json
 

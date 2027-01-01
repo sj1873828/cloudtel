@@ -42,6 +42,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,6 +219,12 @@ private fun SfIcon(kind: String, tint: Color = Blue, size: Int = 24) {
                 rrect(.18f,.54f,.28f,.28f,.07f); rrect(.54f,.54f,.28f,.28f,.07f) }
             "clock" -> { circle(.5f,.5f,.34f); line(.5f,.5f,.5f,.32f); line(.5f,.5f,.66f,.58f) }
             "check" -> path { moveTo(w*.22f,h*.54f); lineTo(w*.42f,h*.74f); lineTo(w*.80f,h*.28f) }
+            "eye" -> { path { moveTo(w*.14f,h*.5f); quadraticTo(w*.5f,h*.16f,w*.86f,h*.5f)
+                    quadraticTo(w*.5f,h*.84f,w*.14f,h*.5f) }
+                circle(.5f,.5f,.13f) }
+            "eyeoff" -> { path { moveTo(w*.14f,h*.5f); quadraticTo(w*.5f,h*.16f,w*.86f,h*.5f)
+                    quadraticTo(w*.5f,h*.84f,w*.14f,h*.5f) }
+                circle(.5f,.5f,.13f); line(.22f,.82f,.78f,.18f) }
             else -> circle(.5f,.5f,.30f)
         }
     }
@@ -227,6 +241,102 @@ private fun kindFor(n: Node): String {
         else -> "doc"
     }
 }
+private fun isAudio(n: Node): Boolean {
+    val m = n.mimeType ?: ""
+    return m.startsWith("audio/") || extOf(n) in
+        setOf("mp3","flac","ogg","opus","wav","m4a","aac","wma","aiff")
+}
+private fun isVideo(n: Node): Boolean {
+    val m = n.mimeType ?: ""
+    return m.startsWith("video/") || extOf(n) in
+        setOf("mp4","mkv","avi","mov","webm","m4v","ts","mpg","mpeg","3gp")
+}
+private fun isPlayable(n: Node) = !n.isDir && (isAudio(n) || isVideo(n))
+
+// Campo de contraseña con ojo 👁 para verla al hacer clic.
+@Composable
+private fun PasswordField(value: String, onChange: (String) -> Unit,
+                          label: String) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(value, onChange, label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None
+            else PasswordVisualTransformation(),
+        trailingIcon = {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(50))
+                .clickable { visible = !visible },
+                contentAlignment = Alignment.Center) {
+                SfIcon(if (visible) "eyeoff" else "eye", Blue, 22)
+            }
+        },
+        modifier = Modifier.fillMaxWidth())
+}
+
+// Reproductor propio de audio y vídeo dentro de la app,
+// descifrando trozo a trozo (una o dos contraseñas o claro).
+@Composable
+private fun PlayerOverlay(node: Node, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var error by remember { mutableStateOf("") }
+    val player = remember(node.id) {
+        ExoPlayer.Builder(ctx).build().apply {
+            val source = ProgressiveMediaSource.Factory(
+                CloudtelDataSourceFactory(ctx, node))
+                .createMediaSource(MediaItem.fromUri("cloudtel://play/" + node.id))
+            setMediaSource(source)
+            addListener(object : Player.Listener {
+                override fun onPlayerError(e: PlaybackException) {
+                    error = e.message ?: t("No se pudo reproducir",
+                        "Could not play")
+                }
+            })
+            prepare(); playWhenReady = true
+        }
+    }
+    DisposableEffect(node.id) { onDispose { player.release() } }
+    BackHandler { onClose() }
+    Column(Modifier.fillMaxSize().background(Color.Black)
+        .statusBarsPadding().navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(node.name, color = Color.White,
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Text(if (isAudio(node)) t("Audio", "Audio")
+                     else t("Vídeo", "Video"), color = Muted, fontSize = 13.sp)
+            }
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.15f))
+                .clickable { onClose() },
+                contentAlignment = Alignment.Center) {
+                Text("✕", color = Color.White, fontSize = 20.sp) }
+        }
+        if (error.isNotEmpty()) Text("⚠ $error", color = Color(0xFFFFB84D),
+            modifier = Modifier.padding(horizontal = 16.dp))
+        Box(Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center) {
+            if (isAudio(node)) Column(
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                NodeIcon(node, 96)
+                Spacer(Modifier.height(16.dp))
+                Text(node.name, color = Color.White, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp))
+            }
+            AndroidView(factory = { c ->
+                PlayerView(c).apply {
+                    this.player = player
+                    useController = true
+                    setShowNextButton(false); setShowPreviousButton(false)
+                }
+            }, modifier = if (isAudio(node)) Modifier.fillMaxWidth()
+                    .height(120.dp).align(Alignment.BottomCenter)
+                else Modifier.fillMaxSize())
+        }
+    }
+}
+
 @Composable
 private fun CloudLogo(size: Int = 44) {
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
@@ -703,6 +813,25 @@ private fun FilesScreen(
     var renameFor by remember { mutableStateOf<Node?>(null) }
     var moveFor by remember { mutableStateOf<List<Node>?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Node>?>(null) }
+    var playNode by remember { mutableStateOf<Node?>(null) }
+    var scanFile by remember { mutableStateOf<File?>(null) }
+    val scanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()) { ok ->
+        val f = scanFile
+        if (ok && f != null && f.exists() && f.length() > 0) {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm",
+                Locale.getDefault()).format(Date())
+            run(t("Guardando escaneo cifrado…", "Saving encrypted scan…"), true) {
+                val node = Service.uploadFile(ctx, f,
+                    t("Escaneo $stamp.jpg", "Scan $stamp.jpg"),
+                    "image/jpeg", currentId) { s -> setStatus(s) }
+                catalog.nodes.add(node); f.delete()
+                t("Documento escaneado y guardado en la nube",
+                    "Document scanned and saved to the cloud")
+            }
+        } else f?.delete()
+        scanFile = null
+    }
 
     fun node(id: String) = catalog.nodes.find { it.id == id }
     fun pathOf(id: String): List<Node> {
@@ -848,6 +977,15 @@ private fun FilesScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                 Text(t("Subir", "Upload")) }
             Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = {
+                val dir = File(ctx.cacheDir, "scan").apply { mkdirs() }
+                val f = File(dir, "escaneo-" + System.currentTimeMillis() + ".jpg")
+                scanFile = f
+                scanLauncher.launch(FileProvider.getUriForFile(ctx,
+                    ctx.packageName + ".files", f))
+            }, enabled = !busy, shape = RoundedCornerShape(22.dp)) {
+                Text(t("Escanear", "Scan"), color = Blue) }
+            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { newFolder = true },
                 shape = RoundedCornerShape(22.dp)) {
                 Text(t("Carpeta", "Folder"), color = Blue) }
@@ -888,6 +1026,7 @@ private fun FilesScreen(
                             if (selecting) {
                                 if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
                             } else if (n.isDir && !showTrash) setCurrent(n.id)
+                            else if (isPlayable(n) && !showTrash) playNode = n
                             else menuFor = n
                         },
                         onLongClick = {
@@ -916,6 +1055,7 @@ private fun FilesScreen(
                                     if (n.id in selected) selected.remove(n.id)
                                     else selected.add(n.id)
                                 } else if (n.isDir && !showTrash) setCurrent(n.id)
+                                else if (isPlayable(n) && !showTrash) playNode = n
                                 else menuFor = n
                             },
                             onLongClick = {
@@ -1055,6 +1195,9 @@ private fun FilesScreen(
                     Text((if (n.isDir) fmtSize(folderSize(n.id)) else fmtSize(n.size)) +
                         " · " + fmtDate(n.modifiedAt), color = Muted, fontSize = 13.sp)
                     if (!n.isDir && !n.trashed) {
+                        if (isPlayable(n)) MenuItem("▶️ " +
+                            t("Reproducir", "Play")) {
+                            menuFor = null; playNode = n }
                         MenuItem("⬇️ " + t("Descargar a Descargas", "Download to Downloads")) {
                             menuFor = null
                             run(t("Descargando…", "Downloading…"), false) {
@@ -1133,6 +1276,9 @@ private fun FilesScreen(
                 TextButton(onClick = { menuFor = null }) {
                     Text(t("Cerrar", "Close")) } })
     }
+    playNode?.let { n ->
+        Box(Modifier.fillMaxSize()) { PlayerOverlay(n) { playNode = null } }
+    }
 }
 
 @Composable
@@ -1193,6 +1339,15 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         }
     }
     fun saveSettings() {
+        // Si cambia una contraseña, se guarda la anterior para
+        // que Sincronizar todo pueda descifrar y reescribir
+        // todo el contenido con las nuevas contraseñas.
+        val oldPass = Store.secret(ctx, "encryption_password")
+        val oldPass2 = Store.secret(ctx, "encryption_password_2")
+        if (oldPass.isNotEmpty() && oldPass != encPass)
+            Store.putSecret(ctx, "encryption_password_prev", oldPass)
+        if (oldPass2.isNotEmpty() && oldPass2 != encPass2)
+            Store.putSecret(ctx, "encryption_password_2_prev", oldPass2)
         Store.putSecret(ctx, "api_id", apiId.trim())
         Store.putSecret(ctx, "api_hash", apiHash.trim())
         Store.putSecret(ctx, "phone", phone.trim())
@@ -1210,9 +1365,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             color = Muted, fontSize = 13.sp)
         OutlinedTextField(apiId, { apiId = it }, label = { Text("api_id") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(apiHash, { apiHash = it }, label = { Text("api_hash") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth())
+        PasswordField(apiHash, { apiHash = it }, "api_hash")
         OutlinedTextField(phone, { phone = it },
             label = { Text(t("Teléfono (+34…)", "Phone (+34…)")) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1239,11 +1392,9 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                 Td.submitCode(code); Thread.sleep(1500)
                 t("Estado: ", "State: ") + Td.authState }
         }, enabled = !busy) { Text(t("Enviar código", "Send code")) }
-        OutlinedTextField(tgPass, { tgPass = it },
-            label = { Text(t("Contraseña Telegram (2FA, si la pide)",
-                "Telegram password (2FA, if asked)")) },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth())
+        PasswordField(tgPass, { tgPass = it },
+            t("Contraseña Telegram (2FA, si la pide)",
+                "Telegram password (2FA, if asked)"))
         Button(onClick = {
             bg(t("Comprobando…", "Checking…")) {
                 Td.submitPassword(tgPass); Thread.sleep(1500)
@@ -1253,16 +1404,12 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Spacer(Modifier.height(18.dp))
         Text(t("Cifrado y troceado", "Encryption and chunking"), fontSize = 20.sp,
             fontWeight = FontWeight.Bold, color = Ink)
-        OutlinedTextField(encPass, { encPass = it },
-            label = { Text(t("Contraseña de cifrado (todos los archivos .bin)",
-                "Encryption password (all .bin files)")) },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(encPass2, { encPass2 = it },
-            label = { Text(t("Segunda contraseña (opcional, doble cifrado)",
-                "Second password (optional, double encryption)")) },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth())
+        PasswordField(encPass, { encPass = it },
+            t("Contraseña de cifrado (todos los archivos .bin)",
+                "Encryption password (all .bin files)"))
+        PasswordField(encPass2, { encPass2 = it },
+            t("Segunda contraseña (opcional, doble cifrado)",
+                "Second password (optional, double encryption)"))
         Text(t("Si pones las dos, archivos nuevos y wdcat se cifran " +
                 "dos veces (WDFD). Los antiguos con una sola se siguen " +
                 "leyendo. En otro dispositivo hacen falta las dos.",
@@ -1370,6 +1517,26 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Spacer(Modifier.height(14.dp))
         Button(onClick = { saveSettings(); sync() }, enabled = !busy) {
             Text(t("Sincronizar catálogo (wdcat)", "Sync catalog (wdcat)")) }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = {
+            saveSettings()
+            bg(t("Sincronizando todo…", "Syncing everything…")) {
+                Service.resyncAll(ctx, catalog) { s ->
+                    scope.launch { setStatus(s) } }
+            }
+        }, enabled = !busy) {
+            Text(t("Sincronizar todo y reescribir cifrado",
+                "Sync everything and rewrite encryption")) }
+        Text(t("Resincroniza todo el contenido: lo que no esté " +
+                "cifrado se cifra, y si pusiste una segunda " +
+                "contraseña nueva o cambiaste alguna, se reescribe " +
+                "todo con las nuevas contraseñas y se guarda en " +
+                "el wdcat.",
+               "Resyncs all content: unencrypted files get " +
+                "encrypted, and if you set a new second password " +
+                "or changed any, everything is rewritten with " +
+                "the new passwords and saved in wdcat."),
+            color = Muted, fontSize = 13.sp)
         Text("${catalog.nodes.size} " + t("elementos en el catálogo",
             "items in catalog"), color = Muted, fontSize = 13.sp)
 
@@ -1413,12 +1580,8 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                            "It will be saved to Downloads/cloudtel.cloudtel. " +
                             "Empty password = your encryption password."),
                         fontSize = 13.sp)
-                    OutlinedTextField(exportPass, { exportPass = it },
-                        label = { Text(t("Contraseña de la copia",
-                            "Backup password")) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth())
+                    PasswordField(exportPass, { exportPass = it },
+                        t("Contraseña de la copia", "Backup password"))
                     Text(t("Canales a incluir:", "Channels to include:"),
                         fontWeight = FontWeight.Bold)
                     for (ch in chats) {
@@ -1477,12 +1640,8 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                             "wdcat, not from the backup history. A wrong " +
                             "password changes nothing."),
                         fontSize = 13.sp)
-                    OutlinedTextField(importPass, { importPass = it },
-                        label = { Text(t("Contraseña de la copia",
-                            "Backup password")) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth())
+                    PasswordField(importPass, { importPass = it },
+                        t("Contraseña de la copia", "Backup password"))
                 }
             },
             confirmButton = {
