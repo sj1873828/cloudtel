@@ -23,6 +23,18 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Miniaturas y reproductor (1.0.9): preview en lista y
+  cuadrícula para imágenes, vídeos (fotograma) y audio con
+  portada, guardada en la ficha del wdcat al subir y generada
+  para archivos antiguos descifrando el primer trozo con caché
+  local. Vídeo a pantalla completa sin barras; audio primero
+  en mini reproductor encima de las pestañas inferiores
+  (portada pequeña, atrás, pausa, adelante) y al tocar la
+  portada se abre grande con portada, barra de progreso,
+  anterior/siguiente y ±10 s. Pellizcar o alejar dos dedos
+  hace los iconos/miniaturas más grandes o más pequeños, y el
+  tamaño se recuerda. Icono de sincronizar redondo azul con
+  flechas circulares blancas.
 - Tema y opciones tipo Fossify File Manager (1.0.8): fondo claro,
   buscador redondeado azul claro con ordenar/favoritos/⋮, ruta en píldora,
   carpetas azules, vista Cuadrícula/Lista y diálogo «Ordenar por»

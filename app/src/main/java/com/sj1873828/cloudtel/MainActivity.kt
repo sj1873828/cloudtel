@@ -1,7 +1,9 @@
 package com.sj1873828.cloudtel
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -14,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,6 +41,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +62,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -238,9 +249,19 @@ private fun SfIcon(kind: String, tint: Color = Blue, size: Int = 24) {
             "lock" -> { rrect(.24f,.44f,.52f,.40f,.10f)
                 path { moveTo(w*.36f,h*.44f); quadraticTo(w*.5f,h*.14f,w*.64f,h*.44f) }
                 circle(.5f,.64f,.055f,true) }
-            "sync" -> { drawArc(tint, -40f, 260f, false, Offset(w*.20f,h*.20f),
-                    Size(w*.60f,h*.60f), style = st)
-                path { moveTo(w*.78f,h*.16f); lineTo(w*.82f,h*.36f); lineTo(w*.62f,h*.32f) } }
+            "sync" -> {
+                // Dos flechas circulares opuestas, bien redondas.
+                drawArc(tint, -70f, 190f, false, Offset(w*.18f,h*.18f),
+                    Size(w*.64f,h*.64f), style = st)
+                drawArc(tint, 110f, 190f, false, Offset(w*.18f,h*.18f),
+                    Size(w*.64f,h*.64f), style = st)
+                path(close = true, fill = true) {
+                    moveTo(w*.74f,h*.10f); lineTo(w*.88f,h*.30f)
+                    lineTo(w*.64f,h*.32f) }
+                path(close = true, fill = true) {
+                    moveTo(w*.26f,h*.90f); lineTo(w*.12f,h*.70f)
+                    lineTo(w*.36f,h*.68f) }
+            }
             "list" -> { line(.30f,.30f,.82f,.30f); line(.30f,.5f,.82f,.5f); line(.30f,.70f,.82f,.70f)
                 circle(.18f,.30f,.04f,true); circle(.18f,.5f,.04f,true); circle(.18f,.70f,.04f,true) }
             "grid" -> { rrect(.18f,.18f,.28f,.28f,.07f); rrect(.54f,.18f,.28f,.28f,.07f)
@@ -253,6 +274,17 @@ private fun SfIcon(kind: String, tint: Color = Blue, size: Int = 24) {
             "eye" -> { path { moveTo(w*.14f,h*.5f); quadraticTo(w*.5f,h*.16f,w*.86f,h*.5f)
                     quadraticTo(w*.5f,h*.84f,w*.14f,h*.5f) }
                 circle(.5f,.5f,.13f) }
+            "play" -> path(close = true, fill = true) {
+                moveTo(w*.30f,h*.20f); lineTo(w*.82f,h*.5f); lineTo(w*.30f,h*.80f) }
+            "pause" -> { rrect(.28f,.20f,.16f,.60f,.05f,true)
+                rrect(.56f,.20f,.16f,.60f,.05f,true) }
+            "next" -> { path(close = true, fill = true) {
+                    moveTo(w*.18f,h*.22f); lineTo(w*.62f,h*.5f); lineTo(w*.18f,h*.78f) }
+                rrect(.68f,.20f,.14f,.60f,.05f,true) }
+            "prev" -> { path(close = true, fill = true) {
+                    moveTo(w*.82f,h*.22f); lineTo(w*.38f,h*.5f); lineTo(w*.82f,h*.78f) }
+                rrect(.18f,.20f,.14f,.60f,.05f,true) }
+            "chevdown2" -> path { moveTo(w*.24f,h*.38f); lineTo(w*.5f,h*.64f); lineTo(w*.76f,h*.38f) }
             "eyeoff" -> { path { moveTo(w*.14f,h*.5f); quadraticTo(w*.5f,h*.16f,w*.86f,h*.5f)
                     quadraticTo(w*.5f,h*.84f,w*.14f,h*.5f) }
                 circle(.5f,.5f,.13f); line(.22f,.82f,.78f,.18f) }
@@ -283,6 +315,39 @@ private fun isVideo(n: Node): Boolean {
         setOf("mp4","mkv","avi","mov","webm","m4v","ts","mpg","mpeg","3gp")
 }
 private fun isPlayable(n: Node) = !n.isDir && (isAudio(n) || isVideo(n))
+private fun isImage(n: Node): Boolean {
+    val m = n.mimeType ?: ""
+    return m.startsWith("image/") || extOf(n) in
+        setOf("jpg","jpeg","png","gif","webp","bmp","heic","heif","avif")
+}
+private fun fmtTime(ms: Long): String {
+    if (ms <= 0) return "0:00"
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+           else "%d:%02d".format(s / 60, s % 60)
+}
+// Pellizcar o alejar dos dedos: iconos/miniaturas más
+// grandes o más pequeños (Ángel, 2027-01-01). Solo actúa
+// con dos dedos, sin bloquear el scroll de uno.
+private fun Modifier.pinchZoom(onZoom: (Float) -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            var prev = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.size >= 2) {
+                    val dist = (pressed[0].position - pressed[1].position)
+                        .getDistance()
+                    if (prev > 0f && dist > 0f) {
+                        onZoom(dist / prev)
+                        pressed.forEach { it.consume() }
+                    }
+                    prev = dist
+                } else prev = 0f
+            }
+        }
+    }
 
 // Campo de contraseña con ojo 👁 para verla al hacer clic.
 @Composable
@@ -303,68 +368,173 @@ private fun PasswordField(value: String, onChange: (String) -> Unit,
         modifier = Modifier.fillMaxWidth())
 }
 
-// Reproductor propio de audio y vídeo dentro de la app,
-// descifrando trozo a trozo (una o dos contraseñas o claro).
+// Miniatura/portada como en Fossify: imagen, fotograma de
+// vídeo o portada de audio; si aún no hay, el icono de tipo.
 @Composable
-private fun PlayerOverlay(node: Node, onClose: () -> Unit) {
+private fun NodeThumb(n: Node, modifier: Modifier, iconSize: Int = 52) {
     val ctx = LocalContext.current
-    var error by remember { mutableStateOf("") }
-    val player = remember(node.id) {
-        ExoPlayer.Builder(ctx).build().apply {
-            val source = ProgressiveMediaSource.Factory(
-                CloudtelDataSourceFactory(ctx, node))
-                .createMediaSource(MediaItem.fromUri("cloudtel://play/" + node.id))
-            setMediaSource(source)
-            addListener(object : Player.Listener {
-                override fun onPlayerError(e: PlaybackException) {
-                    error = e.message ?: t("No se pudo reproducir",
-                        "Could not play")
-                }
-            })
-            prepare(); playWhenReady = true
+    var bmp by remember(n.id, n.preview) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(n.id, n.preview) {
+        if (!n.isDir && (isImage(n) || isVideo(n) || isAudio(n))) {
+            bmp = withContext(Dispatchers.IO) {
+                Service.previewBitmap(ctx, n) }
         }
     }
-    DisposableEffect(node.id) { onDispose { player.release() } }
-    BackHandler { onClose() }
-    Column(Modifier.fillMaxSize().background(Color.Black)
-        .statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(node.name, color = Color.White,
-                    fontWeight = FontWeight.Bold, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-                Text(if (isAudio(node)) t("Audio", "Audio")
-                     else t("Vídeo", "Video"), color = Muted, fontSize = 13.sp)
-            }
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.15f))
-                .clickable { onClose() },
-                contentAlignment = Alignment.Center) {
-                Text("✕", color = Color.White, fontSize = 20.sp) }
+    val b = bmp
+    if (b != null) {
+        Image(b.asImageBitmap(), contentDescription = n.name,
+            modifier = modifier.clip(RoundedCornerShape(10.dp)),
+            contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            NodeIcon(n, iconSize)
         }
-        if (error.isNotEmpty()) Text("⚠ $error", color = Color(0xFFFFB84D),
-            modifier = Modifier.padding(horizontal = 16.dp))
-        Box(Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center) {
-            if (isAudio(node)) Column(
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                NodeIcon(node, 96)
-                Spacer(Modifier.height(16.dp))
-                Text(node.name, color = Color.White, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp))
-            }
+    }
+}
+
+// Reproductor grande: vídeo a pantalla completa y audio con
+// portada grande, pausa, adelante y atrás (Ángel, 2027-01-01).
+// El mini reproductor vive en Root, encima de las pestañas.
+@Composable
+private fun FullPlayer(
+    node: Node, player: ExoPlayer?, playing: Boolean,
+    position: Long, duration: Long, error: String,
+    onToggle: () -> Unit, onSeekTo: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onPrev: () -> Unit, onNext: () -> Unit,
+    onMinimize: () -> Unit, onClose: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val video = isVideo(node)
+    DisposableEffect(video) {
+        val activity = ctx as? Activity
+        val controller = if (video) activity?.let {
+            WindowCompat.getInsetsController(it.window, it.window.decorView)
+        } else null
+        controller?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    BackHandler { if (video) onClose() else onMinimize() }
+    Box(Modifier.fillMaxSize()
+        .background(if (video) Color.Black else IosBg)) {
+        if (video) {
             AndroidView(factory = { c ->
                 PlayerView(c).apply {
-                    this.player = player
                     useController = true
                     setShowNextButton(false); setShowPreviousButton(false)
+                    setShowFastForwardButton(true)
+                    setShowRewindButton(true)
                 }
-            }, modifier = if (isAudio(node)) Modifier.fillMaxWidth()
-                    .height(120.dp).align(Alignment.BottomCenter)
-                else Modifier.fillMaxSize())
+            }, update = { it.player = player },
+                modifier = Modifier.fillMaxSize())
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth().statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(node.name, color = Color.White,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { onClose() },
+                    contentAlignment = Alignment.Center) {
+                    Text("✕", color = Color.White, fontSize = 20.sp) }
+            }
+            if (error.isNotEmpty()) Text("⚠ $error",
+                color = Color(0xFFFFB84D),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding().padding(16.dp))
+        } else {
+            Column(Modifier.fillMaxSize().statusBarsPadding()
+                .navigationBarsPadding().padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(vertical = 10.dp)) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                        .background(IosSearch)
+                        .clickable { onMinimize() },
+                        contentAlignment = Alignment.Center) {
+                        SfIcon("chevdown2", Ink, 24) }
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                        .background(IosSearch)
+                        .clickable { onClose() },
+                        contentAlignment = Alignment.Center) {
+                        Text("✕", color = Ink, fontSize = 18.sp) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.size(280.dp)
+                    .shadow(10.dp, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(LilacBg)
+                    .clickable { onMinimize() },
+                    contentAlignment = Alignment.Center) {
+                    NodeThumb(node, Modifier.fillMaxSize(), 120)
+                }
+                Spacer(Modifier.height(24.dp))
+                Text(node.name, color = Ink, fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Text(t("Audio", "Audio"), color = Muted, fontSize = 14.sp)
+                if (error.isNotEmpty()) Text("⚠ $error",
+                    color = Color(0xFFC0392B),
+                    modifier = Modifier.padding(top = 10.dp))
+                Spacer(Modifier.height(18.dp))
+                Slider(
+                    value = if (duration > 0)
+                        (position.toFloat() / duration).coerceIn(0f, 1f)
+                        else 0f,
+                    onValueChange = { f ->
+                        if (duration > 0) onSeekTo((f * duration).toLong()) },
+                    colors = SliderDefaults.colors(thumbColor = Blue,
+                        activeTrackColor = Blue,
+                        inactiveTrackColor = IosSep),
+                    modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth()) {
+                    Text(fmtTime(position), color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(fmtTime(duration), color = Muted, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth()) {
+                    PlayerButton("prev", 30) { onPrev() }
+                    PlayerButton("prev", 24) { onSeekBy(-10_000) }
+                    Box(Modifier.size(76.dp)
+                        .shadow(8.dp, RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(50)).background(Blue)
+                        .clickable { onToggle() },
+                        contentAlignment = Alignment.Center) {
+                        SfIcon(if (playing) "pause" else "play",
+                            Color.White, 36) }
+                    PlayerButton("next", 24) { onSeekBy(10_000) }
+                    PlayerButton("next", 30) { onNext() }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Text(t("Anterior", "Previous"), color = Muted,
+                        fontSize = 11.sp)
+                    Text("-10 s", color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.width(60.dp))
+                    Text("+10 s", color = Muted, fontSize = 11.sp)
+                    Text(t("Siguiente", "Next"), color = Muted,
+                        fontSize = 11.sp)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PlayerButton(icon: String, size: Int, onClick: () -> Unit) {
+    Box(Modifier.size(56.dp).clip(RoundedCornerShape(50))
+        .clickable { onClick() }, contentAlignment = Alignment.Center) {
+        SfIcon(icon, Ink, size)
     }
 }
 
@@ -447,6 +617,78 @@ private fun Root() {
     var currentId by remember { mutableStateOf("root") }
     var showTrash by remember { mutableStateOf(false) }
     var crash by remember { mutableStateOf(CrashLog.last(ctx)) }
+    // Reproductor global: audio primero en mini encima de las
+    // pestañas inferiores, al tocar la portada se abre grande;
+    // vídeo directamente a pantalla completa.
+    var playNode by remember { mutableStateOf<Node?>(null) }
+    var playQueue by remember { mutableStateOf<List<Node>>(emptyList()) }
+    var playerExpanded by remember { mutableStateOf(false) }
+    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var playPosition by remember { mutableLongStateOf(0L) }
+    var playDuration by remember { mutableLongStateOf(0L) }
+    var playError by remember { mutableStateOf("") }
+    fun startPlay(node: Node, queue: List<Node>) {
+        playQueue = queue.filter { isPlayable(it) &&
+            isAudio(it) == isAudio(node) }
+            .ifEmpty { listOf(node) }
+        playNode = node
+        playerExpanded = isVideo(node)
+        playError = ""; playPosition = 0L; playDuration = 0L
+    }
+    fun advancePlay(delta: Int) {
+        val cur = playNode ?: return
+        val idx = playQueue.indexOfFirst { it.id == cur.id }
+        val next = playQueue.getOrNull(idx + delta)
+        if (next != null) startPlay(next, playQueue)
+        else { player?.pause(); playing = false }
+    }
+    DisposableEffect(playNode?.id) {
+        val node = playNode
+        var created: ExoPlayer? = null
+        if (node == null) { player = null; playing = false }
+        else {
+            val p = ExoPlayer.Builder(ctx).build().apply {
+                val source = ProgressiveMediaSource.Factory(
+                    CloudtelDataSourceFactory(ctx, node))
+                    .createMediaSource(
+                        MediaItem.fromUri("cloudtel://play/" + node.id))
+                setMediaSource(source)
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(e: PlaybackException) {
+                        playError = e.message ?: t("No se pudo reproducir",
+                            "Could not play")
+                    }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playing = isPlaying
+                    }
+                })
+                prepare(); playWhenReady = true
+            }
+            player = p; playing = true; created = p
+        }
+        onDispose {
+            created?.release()
+            if (player === created) player = null
+        }
+    }
+    LaunchedEffect(player, playNode?.id) {
+        var endedFor = ""
+        while (true) {
+            val p = player
+            if (p != null && playNode != null) {
+                playPosition = p.currentPosition.coerceAtLeast(0)
+                playDuration = p.duration.takeIf { it > 0 } ?: 0L
+                playing = p.isPlaying
+                if (p.playbackState == Player.STATE_ENDED &&
+                    endedFor != playNode!!.id) {
+                    endedFor = playNode!!.id
+                    if (isAudio(playNode!!)) advancePlay(1)
+                }
+            }
+            delay(500)
+        }
+    }
 
     fun toast(m: String) { Toast.makeText(ctx, m, Toast.LENGTH_LONG).show() }
     fun run(label: String, publish: Boolean = false, block: suspend () -> String) {
@@ -525,6 +767,7 @@ private fun Root() {
         }
         currentId = "root"; showTrash = false; refresh++
     }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(IosBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(36.dp)
             .background(CardBg).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -561,17 +804,65 @@ private fun Root() {
                     homeQuery, { homeQuery = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, { sync() },
-                    { screen = "files" }, { id -> currentId = id; screen = "files" })
+                    { screen = "files" }, { id -> currentId = id; screen = "files" },
+                    { n, q -> startPlay(n, q) })
                 "fav" -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    true, homeQuery, { sync() }, { screen = "settings" })
+                    true, homeQuery, { sync() }, { screen = "settings" },
+                    { n, q -> startPlay(n, q) })
                 else -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    false, homeQuery, { sync() }, { screen = "settings" })
+                    false, homeQuery, { sync() }, { screen = "settings" },
+                    { n, q -> startPlay(n, q) })
+            }
+        }
+        // Mini reproductor de audio encima de las pestañas
+        // inferiores: portada pequeña, atrás, pausa, adelante.
+        // Al tocar la portada se abre el reproductor grande.
+        val miniNode = playNode
+        if (miniNode != null && isAudio(miniNode) && !playerExpanded) {
+            Row(Modifier.fillMaxWidth()
+                .shadow(8.dp).background(Color.White)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(LilacBg)
+                    .clickable { playerExpanded = true },
+                    contentAlignment = Alignment.Center) {
+                    NodeThumb(miniNode, Modifier.fillMaxSize(), 34)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)
+                    .clickable { playerExpanded = true }) {
+                    Text(miniNode.name, color = Ink,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(fmtTime(playPosition) + " / " +
+                        fmtTime(playDuration) +
+                        if (playError.isNotEmpty()) " · ⚠" else "",
+                        color = Muted, fontSize = 12.sp, maxLines = 1)
+                }
+                PlayerButton("prev", 24) { advancePlay(-1) }
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(50))
+                    .background(Blue)
+                    .clickable {
+                        val pl = player
+                        if (pl != null) {
+                            if (pl.isPlaying) pl.pause() else pl.play()
+                            playing = pl.isPlaying
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    SfIcon(if (playing) "pause" else "play",
+                        Color.White, 26) }
+                PlayerButton("next", 24) { advancePlay(1) }
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(50))
+                    .clickable { playNode = null; playerExpanded = false },
+                    contentAlignment = Alignment.Center) {
+                    Text("✕", color = Muted, fontSize = 17.sp) }
             }
         }
         Row(Modifier.fillMaxWidth()
@@ -595,16 +886,45 @@ private fun Root() {
             }
         }
     }
+    val fullNode = playNode
+    if (fullNode != null && playerExpanded) {
+        FullPlayer(fullNode, player, playing, playPosition,
+            playDuration, playError,
+            onToggle = {
+                val pl = player
+                if (pl != null) {
+                    if (pl.isPlaying) pl.pause() else pl.play()
+                    playing = pl.isPlaying
+                }
+            },
+            onSeekTo = { ms -> player?.seekTo(ms); playPosition = ms },
+            onSeekBy = { delta ->
+                val pl = player
+                if (pl != null) {
+                    val target = (pl.currentPosition + delta)
+                        .coerceAtLeast(0)
+                    pl.seekTo(target); playPosition = target
+                }
+            },
+            onPrev = { advancePlay(-1) },
+            onNext = { advancePlay(1) },
+            onMinimize = { playerExpanded = false },
+            onClose = { playNode = null; playerExpanded = false })
+    }
+    }
 }
 
 @Composable
 private fun SyncRoundButton(busy: Boolean, sync: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
-        .background(Color(0xFFE3EEFD))
+    Box(Modifier.size(46.dp)
+        .shadow(5.dp, RoundedCornerShape(50))
+        .clip(RoundedCornerShape(50))
+        .background(Blue)
         .clickable(enabled = !busy) { sync() },
         contentAlignment = Alignment.Center) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Blue)
-        else SfIcon("sync", Blue, 22)
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp),
+            color = Color.White, strokeWidth = 2.5.dp)
+        else SfIcon("sync", Color.White, 26)
     }
 }
 
@@ -700,7 +1020,8 @@ private fun HomeScreen(
     query: String, setQuery: (String) -> Unit, refresh: Int, busy: Boolean,
     run: (String, Boolean, suspend () -> String) -> Unit,
     setStatus: (String) -> Unit, sync: () -> Unit, goFiles: () -> Unit,
-    openFolder: (String) -> Unit
+    openFolder: (String) -> Unit,
+    onPlay: (Node, List<Node>) -> Unit = { _, _ -> }
 ) {
     val ctx = LocalContext.current
     var plusMenu by remember { mutableStateOf(false) }
@@ -784,10 +1105,13 @@ private fun HomeScreen(
         }
         items(recents, key = { it.id }) { n ->
             Row(Modifier.fillMaxWidth()
-                .clickable { if (n.isDir) openFolder(n.id) else goFiles() }
+                .clickable {
+                    if (n.isDir) openFolder(n.id)
+                    else if (isPlayable(n)) onPlay(n, recents)
+                    else goFiles() }
                 .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                NodeIcon(n)
+                NodeThumb(n, Modifier.size(52.dp), 52)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text((if (n.favorite) "★ " else "") + n.name, color = Ink,
@@ -881,7 +1205,8 @@ private fun FilesScreen(
     run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit,
     activeChat: Long = 0, selectStorage: (Long) -> Unit = {},
     onlyFavorites: Boolean = false, initialQuery: String = "",
-    sync: () -> Unit = {}, goSettings: () -> Unit = {}
+    sync: () -> Unit = {}, goSettings: () -> Unit = {},
+    onPlay: (Node, List<Node>) -> Unit = { _, _ -> }
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf(initialQuery) }
@@ -889,6 +1214,18 @@ private fun FilesScreen(
     var sortAsc by remember { mutableStateOf(Store.getBool(ctx, "sort_asc", true)) }
     var sortNumeric by remember { mutableStateOf(Store.getBool(ctx, "sort_numeric", true)) }
     var grid by remember { mutableStateOf(Store.getBool(ctx, "grid", false)) }
+    // Tamaño de iconos/miniaturas con pellizco (64..190 dp).
+    var cellSize by remember {
+        mutableIntStateOf(Store.getInt(ctx, "cell_size", 96)
+            .coerceIn(64, 190)) }
+    val listThumb = (cellSize * 0.62f).toInt().coerceIn(40, 118)
+    fun pinch(zoom: Float) {
+        val next = (cellSize * zoom).toInt().coerceIn(64, 190)
+        if (next != cellSize) {
+            cellSize = next
+            Store.putInt(ctx, "cell_size", next)
+        }
+    }
     var showSort by remember { mutableStateOf(false) }
     var showView by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
@@ -918,7 +1255,6 @@ private fun FilesScreen(
     var renameFor by remember { mutableStateOf<Node?>(null) }
     var moveFor by remember { mutableStateOf<List<Node>?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Node>?>(null) }
-    var playNode by remember { mutableStateOf<Node?>(null) }
     var scanFile by remember { mutableStateOf<File?>(null) }
     val scanLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()) { ok ->
@@ -1067,7 +1403,8 @@ private fun FilesScreen(
                     color = Muted)
             }
         } else if (grid) {
-            LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize(),
+            LazyVerticalGrid(GridCells.Adaptive(cellSize.dp),
+                Modifier.fillMaxSize().pinchZoom { pinch(it) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -1077,7 +1414,7 @@ private fun FilesScreen(
                             if (selecting) {
                                 if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
                             } else if (n.isDir && !showTrash) setCurrent(n.id)
-                            else if (isPlayable(n) && !showTrash) playNode = n
+                            else if (isPlayable(n) && !showTrash) onPlay(n, children)
                             else menuFor = n
                         },
                         onLongClick = {
@@ -1086,7 +1423,9 @@ private fun FilesScreen(
                         })) {
                         Column(Modifier.padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            NodeIcon(n, 64)
+                            if (n.isDir) NodeIcon(n, 64)
+                            else NodeThumb(n,
+                                Modifier.fillMaxWidth().aspectRatio(1f), 64)
                             Spacer(Modifier.height(6.dp))
                             Text((if (n.id in selected) "☑ " else "") + n.name,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1096,7 +1435,8 @@ private fun FilesScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            LazyColumn(Modifier.fillMaxSize().pinchZoom { pinch(it) },
+                contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(children, key = { it.id }) { n ->
                     Row(Modifier.fillMaxWidth()
                         .combinedClickable(
@@ -1105,7 +1445,7 @@ private fun FilesScreen(
                                     if (n.id in selected) selected.remove(n.id)
                                     else selected.add(n.id)
                                 } else if (n.isDir && !showTrash) setCurrent(n.id)
-                                else if (isPlayable(n) && !showTrash) playNode = n
+                                else if (isPlayable(n) && !showTrash) onPlay(n, children)
                                 else menuFor = n
                             },
                             onLongClick = {
@@ -1114,7 +1454,7 @@ private fun FilesScreen(
                             })
                         .padding(vertical = 10.dp, horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        NodeIcon(n)
+                        NodeThumb(n, Modifier.size(listThumb.dp), listThumb)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text((if (n.id in selected) "☑ " else "") +
@@ -1401,7 +1741,7 @@ private fun FilesScreen(
                     if (!n.isDir && !n.trashed) {
                         if (isPlayable(n)) MenuItem("▶️ " +
                             t("Reproducir", "Play")) {
-                            menuFor = null; playNode = n }
+                            menuFor = null; onPlay(n, children) }
                         MenuItem("⬇️ " + t("Descargar a Descargas", "Download to Downloads")) {
                             menuFor = null
                             run(t("Descargando…", "Downloading…"), false) {
@@ -1479,9 +1819,6 @@ private fun FilesScreen(
             dismissButton = {
                 TextButton(onClick = { menuFor = null }) {
                     Text(t("Cerrar", "Close")) } })
-    }
-    playNode?.let { n ->
-        Box(Modifier.fillMaxSize()) { PlayerOverlay(n) { playNode = null } }
     }
 }
 

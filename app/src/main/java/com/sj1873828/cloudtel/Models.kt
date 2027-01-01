@@ -56,7 +56,11 @@ data class Node(
     var chunkMb: Int = 75, var sha256: String? = null,
     val parts: MutableList<Part> = mutableListOf(),
     var sourceChatId: Long = 0, var sourceEncrypted: Boolean = true,
-    var extra: String? = null
+    var extra: String? = null,
+    // Miniatura/portada JPEG en base64 (Ángel, 2027-01-01):
+    // imágenes, fotograma de vídeo o portada de audio, dentro
+    // del wdcat cifrado para verse en cualquier dispositivo.
+    var preview: String? = null
 ) {
     fun json(): JSONObject {
         val o = JSONObject()
@@ -69,6 +73,7 @@ data class Node(
         o.put("encrypted", if (isDir) false else sourceEncrypted)
         o.put("sourceChatId", sourceChatId)
         o.put("extra", extra?.let { try { JSONObject(it) } catch (e: Exception) { JSONObject.NULL } } ?: JSONObject.NULL)
+        o.put("preview", preview ?: JSONObject.NULL)
         o.put("parts", JSONArray().apply { parts.forEach { put(it.json()) } })
         return o
     }
@@ -82,6 +87,7 @@ data class Node(
             n.sourceChatId = o.optLong("sourceChatId")
             n.sourceEncrypted = o.optBoolean("encrypted", true)
             n.extra = o.optJSONObject("extra")?.toString()
+            n.preview = o.strOrNull("preview")
             val p = o.optJSONArray("parts")
             if (p != null) for (i in 0 until p.length()) n.parts.add(Part.from(p.getJSONObject(i)))
             n.parts.sortBy { it.index }

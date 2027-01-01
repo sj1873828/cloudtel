@@ -1,7 +1,12 @@
 package com.sj1873828.cloudtel
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -257,21 +262,168 @@ object Service {
         }
     }
 
+    // Miniaturas/portadas (Ángel, 2027-01-01): imagen reducida,
+    // fotograma de vídeo o portada incrustada de audio. Al subir
+    // se guarda en la ficha del wdcat; para archivos antiguos se
+    // genera descifrando el primer trozo y se cachea en el móvil.
+    private val previewGate = java.util.concurrent.Semaphore(2)
+    private fun extOfName(name: String) =
+        name.substringAfterLast('.', "").lowercase()
+    private fun isImageName(name: String, mime: String?) =
+        (mime ?: "").startsWith("image/") || extOfName(name) in
+            setOf("jpg","jpeg","png","gif","webp","bmp","heic","heif","avif")
+    private fun isVideoName(name: String, mime: String?) =
+        (mime ?: "").startsWith("video/") || extOfName(name) in
+            setOf("mp4","mkv","avi","mov","webm","m4v","ts","mpg","mpeg","3gp")
+    private fun isAudioName(name: String, mime: String?) =
+        (mime ?: "").startsWith("audio/") || extOfName(name) in
+            setOf("mp3","flac","ogg","opus","wav","m4a","aac","wma","aiff")
+    fun isPreviewable(node: Node) = !node.isDir &&
+        (isImageName(node.name, node.mimeType) ||
+         isVideoName(node.name, node.mimeType) ||
+         isAudioName(node.name, node.mimeType))
+    private fun scaled(bmp: Bitmap, max: Int = 360): Bitmap {
+        val m = maxOf(bmp.width, bmp.height)
+        if (m <= max) return bmp
+        val r = max.toFloat() / m
+        return Bitmap.createScaledBitmap(bmp,
+            maxOf(1, (bmp.width * r).toInt()),
+            maxOf(1, (bmp.height * r).toInt()), true)
+    }
+    private fun toBase64(bmp: Bitmap): String {
+        val out = ByteArrayOutputStream()
+        scaled(bmp).compress(Bitmap.CompressFormat.JPEG, 78, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+    private fun decodeSampled(open: () -> InputStream?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 360)
+            sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return open()?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+    private fun retrieverBitmap(r: MediaMetadataRetriever,
+                                name: String, mime: String?): Bitmap? {
+        return if (isAudioName(name, mime)) {
+            val pic = r.embeddedPicture ?: return null
+            BitmapFactory.decodeByteArray(pic, 0, pic.size)
+        } else {
+            r.getFrameAtTime(1_000_000,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: r.getFrameAtTime(0,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: r.getFrameAtTime(-1,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+    }
+    fun extractPreviewUri(ctx: Context, uri: Uri, name: String,
+                          mime: String?): String? = try {
+        val bmp: Bitmap? = when {
+            isImageName(name, mime) -> decodeSampled {
+                ctx.contentResolver.openInputStream(uri) }
+            isVideoName(name, mime) || isAudioName(name, mime) -> {
+                val r = MediaMetadataRetriever()
+                try { r.setDataSource(ctx, uri); retrieverBitmap(r, name, mime) }
+                finally { try { r.release() } catch (e: Exception) { } }
+            }
+            else -> null
+        }
+        bmp?.let { toBase64(it) }
+    } catch (e: Exception) { null }
+    fun extractPreviewFile(file: File, name: String, mime: String?): String? =
+        try {
+            val bmp: Bitmap? = when {
+                isImageName(name, mime) -> decodeSampled {
+                    file.inputStream().buffered() }
+                isVideoName(name, mime) || isAudioName(name, mime) -> {
+                    val r = MediaMetadataRetriever()
+                    try { r.setDataSource(file.absolutePath)
+                        retrieverBitmap(r, name, mime) }
+                    finally { try { r.release() } catch (e: Exception) { } }
+                }
+                else -> null
+            }
+            bmp?.let { toBase64(it) }
+        } catch (e: Exception) { null }
+
+    // Miniatura para pintar en lista/cuadrícula: primero la del
+    // wdcat, luego la caché local, y si no hay, se genera
+    // descifrando el primer trozo (archivos subidos antes).
+    fun previewBitmap(ctx: Context, node: Node): Bitmap? {
+        if (!isPreviewable(node)) return null
+        val cache = File(File(ctx.cacheDir, "previews").apply { mkdirs() },
+            node.id + ".jpg")
+        if (cache.isFile && cache.length() > 0)
+            BitmapFactory.decodeFile(cache.absolutePath)?.let { return it }
+        node.preview?.let { b64 ->
+            try {
+                val bytes = Base64.decode(b64, Base64.NO_WRAP)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
+                    try { cache.writeBytes(bytes) } catch (e: Exception) { }
+                    return bmp
+                }
+            } catch (e: Exception) { }
+        }
+        val first = node.parts.minByOrNull { it.index } ?: return null
+        // No descargar un trozo enorme solo por la miniatura.
+        if (first.remoteSize > 90_000_000L) return null
+        if (!previewGate.tryAcquire()) return null
+        val tmp = File(ctx.cacheDir, "preview-src-${node.id}.tmp")
+        try {
+            val bmp: Bitmap? = if (isImageName(node.name, node.mimeType) &&
+                node.parts.size > 1) {
+                if (node.size > 25_000_000L) return null
+                download(ctx, node, tmp) { }
+                decodeSampled { tmp.inputStream().buffered() }
+            } else {
+                decryptPartToFile(ctx, node, first, tmp)
+                when {
+                    isImageName(node.name, node.mimeType) ->
+                        decodeSampled { tmp.inputStream().buffered() }
+                    else -> {
+                        val r = MediaMetadataRetriever()
+                        try { r.setDataSource(tmp.absolutePath)
+                            retrieverBitmap(r, node.name, node.mimeType) }
+                        finally { try { r.release() } catch (e: Exception) { } }
+                    }
+                }
+            }
+            if (bmp == null) return null
+            val small = scaled(bmp)
+            try {
+                cache.outputStream().buffered().use {
+                    small.compress(Bitmap.CompressFormat.JPEG, 78, it) }
+            } catch (e: Exception) { }
+            return small
+        } catch (e: Exception) {
+            return null
+        } finally {
+            tmp.delete(); previewGate.release()
+        }
+    }
+
     fun upload(ctx: Context, uri: Uri, name: String, size: Long, mime: String?,
                parentId: String, progress: (String) -> Unit): Node {
+        val preview = extractPreviewUri(ctx, uri, name, mime)
         val input: InputStream = ctx.contentResolver.openInputStream(uri)
             ?: throw Exception("No se pudo abrir el archivo")
         return input.use { uploadStream(ctx, it, name, size, mime, parentId,
-            targetChat(ctx), progress) }
+            targetChat(ctx), progress, preview) }
     }
     fun uploadFile(ctx: Context, file: File, name: String, mime: String?,
-                   parentId: String, progress: (String) -> Unit): Node =
-        file.inputStream().buffered().use { uploadStream(ctx, it, name,
-            file.length(), mime, parentId, targetChat(ctx), progress) }
+                   parentId: String, progress: (String) -> Unit): Node {
+        val preview = extractPreviewFile(file, name, mime)
+        return file.inputStream().buffered().use { uploadStream(ctx, it, name,
+            file.length(), mime, parentId, targetChat(ctx), progress, preview) }
+    }
 
     fun uploadStream(ctx: Context, input: InputStream, name: String, size: Long,
                      mime: String?, parentId: String, chatId: Long,
-                     progress: (String) -> Unit): Node {
+                     progress: (String) -> Unit,
+                     preview: String? = null): Node {
         val pass = password(ctx)
         if (pass.isEmpty()) throw Exception("Pon la contraseña de cifrado en Ajustes")
         if (chatId == 0L) throw Exception("Añade un canal de almacenamiento en Ajustes")
@@ -281,6 +433,7 @@ object Service {
         val chunkBytes = mb.toLong() * 1024 * 1024
         val node = Node(UUID.randomUUID().toString(), parentId, name, false,
             size = size, mimeType = mime, chunkMb = mb)
+        node.preview = preview
         val digest = MessageDigest.getInstance("SHA-256")
         input.buffered().use { ins ->
             var index = 0
@@ -380,7 +533,10 @@ object Service {
                     ?: targetChat(ctx)
                 val fresh = tmp.inputStream().buffered().use { ins ->
                     uploadStream(ctx, ins, node.name, tmp.length(),
-                        node.mimeType, node.parentId, chat) { s -> progress(s) }
+                        node.mimeType, node.parentId, chat,
+                        { s -> progress(s) },
+                        node.preview ?: extractPreviewFile(tmp, node.name,
+                            node.mimeType))
                 }
                 val oldParts = node.parts.toList()
                 node.parts.clear(); node.parts.addAll(fresh.parts)
