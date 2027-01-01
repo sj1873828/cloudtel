@@ -23,6 +23,22 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Copiar y sincronizar carpetas (1.0.11): en el almacenamiento
+  interno, el menú ⋮ de un directorio ofrece **«Copiar a la nube
+  de Telegram»**, eligiendo la carpeta de destino en la nube y
+  copiando todo con la misma estructura de carpetas,
+  subcarpetas y archivos (lo ya igual se salta y lo cambiado se
+  sustituye). También **sincronización bidireccional**: una o
+  varias carpetas de Telegram se vinculan a una carpeta del
+  móvil (desde el ⋮ de la carpeta local o de la de la nube) y
+  la propia carpeta muestra el icono redondo de sincronizar;
+  los cambios locales suben a la nube, los de la nube bajan al
+  móvil, los borrados se propagan (en la nube van a la
+  papelera) y si un archivo cambió en ambos lados se conserva
+  la versión perdedora como «(conflicto fecha)». El estado de
+  la última sincronización se guarda en el dispositivo y el
+  wdcat se relee antes y se republica después de cada
+  operación.
 - Opciones Fossify en el menú ⋮ (1.0.10): Mostrar/No mostrar
   ocultos, Recuento de columnas con check de 1 a 15 (o automático
   con pellizco), tema oscuro, formato de fecha (15.02.2023,

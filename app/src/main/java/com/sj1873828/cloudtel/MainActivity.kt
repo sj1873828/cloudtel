@@ -1630,6 +1630,14 @@ private fun LocalFilesArea(
     var renameFor by remember { mutableStateOf<File?>(null) }
     var deleteFor by remember { mutableStateOf<File?>(null) }
     var newFolder by remember { mutableStateOf(false) }
+    var copyFor by remember { mutableStateOf<File?>(null) }
+    var syncLocalFor by remember { mutableStateOf<File?>(null) }
+    var pairTick by remember { mutableIntStateOf(0) }
+    fun syncPairNow(pair: SyncPair) {
+        run(t("Sincronizando carpeta…", "Syncing folder…"), false) {
+            FolderSync.syncPair(ctx, catalog, pair) { st -> setStatus(st) }
+        }
+    }
     val hasAccess = remember(tick, refresh) {
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else root.canRead() }
@@ -1678,7 +1686,18 @@ private fun LocalFilesArea(
             val rel = path.absolutePath.removePrefix(root.absolutePath)
                 .trim('/')
             if (rel.isNotEmpty()) Text("› " + rel.replace("/", " › "),
-                color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            else Spacer(Modifier.weight(1f))
+            // Icono de sincronizar en la propia carpeta vinculada
+            // (Ángel, 2027-01-01): bidireccional con Telegram.
+            val pairHere = remember(path, pairTick, refresh) {
+                FolderSync.pairForLocal(ctx, path.absolutePath) }
+            if (pairHere != null) {
+                Text("⇄", color = Blue, fontSize = 18.sp)
+                Spacer(Modifier.width(6.dp))
+                SyncRoundButton(busy) { syncPairNow(pairHere) }
+            }
         }
         if (!hasAccess) {
             Column(Modifier.fillMaxSize().padding(16.dp),
@@ -1821,6 +1840,29 @@ private fun LocalFilesArea(
                         }
                     }
                 }
+                if (f.isDirectory) {
+                    MenuItem(t("Copiar a la nube de Telegram",
+                        "Copy to Telegram cloud")) {
+                        menuFor = null; copyFor = f }
+                    val pair = FolderSync.pairForLocal(ctx, f.absolutePath)
+                    if (pair == null) MenuItem(
+                        t("Sincronizar con carpeta de Telegram…",
+                          "Sync with a Telegram folder…")) {
+                        menuFor = null; syncLocalFor = f }
+                    else {
+                        MenuItem("⇄ " + t("Sincronizar ahora con " +
+                            FolderSync.cloudPath(catalog, pair.cloudId),
+                            "Sync now")) {
+                            menuFor = null; syncPairNow(pair) }
+                        MenuItem(t("Quitar sincronización",
+                            "Remove sync")) {
+                            FolderSync.removePair(ctx, pair)
+                            menuFor = null; pairTick++; prefsChanged()
+                            Toast.makeText(ctx, t("Sincronización quitada",
+                                "Sync removed"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 if (f.isDirectory) MenuItem(
                     if (f.absolutePath in favs)
                         "★ " + t("Quitar favorito", "Unfavorite")
@@ -1841,6 +1883,31 @@ private fun LocalFilesArea(
             confirmButton = {},
             dismissButton = { TextButton(onClick = { menuFor = null }) {
                 Text(t("Cerrar", "Close"), color = Blue) } })
+    }
+    copyFor?.let { f ->
+        CloudFolderPickerDialog(catalog,
+            t("Copiar «${f.name}» a…", "Copy to…"),
+            onDismiss = { copyFor = null }) { destId ->
+            copyFor = null
+            run(t("Copiando a la nube…", "Copying to cloud…"), false) {
+                FolderSync.copyLocalToCloud(ctx, catalog, f, destId) { st ->
+                    setStatus(st) }
+            }
+        }
+    }
+    syncLocalFor?.let { f ->
+        CloudFolderPickerDialog(catalog,
+            t("Sincronizar «${f.name}» con…", "Sync with…"),
+            onDismiss = { syncLocalFor = null }) { cloudId ->
+            syncLocalFor = null
+            run(t("Vinculando y sincronizando…", "Linking and syncing…"),
+                false) {
+                val pair = FolderSync.addPair(ctx, catalog, cloudId,
+                    f.absolutePath)
+                FolderSync.syncPair(ctx, catalog, pair) { st -> setStatus(st) }
+            }
+            pairTick++
+        }
     }
     renameFor?.let { f ->
         var name by remember(f.absolutePath) { mutableStateOf(f.name) }
@@ -1950,6 +2017,13 @@ private fun FilesScreen(
     var moveFor by remember { mutableStateOf<List<Node>?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Node>?>(null) }
     var scanFile by remember { mutableStateOf<File?>(null) }
+    var syncCloudFor by remember { mutableStateOf<Node?>(null) }
+    var pairTick by remember { mutableIntStateOf(0) }
+    fun syncPairNow(pair: SyncPair) {
+        run(t("Sincronizando carpeta…", "Syncing folder…"), false) {
+            FolderSync.syncPair(ctx, catalog, pair) { st -> setStatus(st) }
+        }
+    }
     val scanLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()) { ok ->
         val f = scanFile
@@ -2070,6 +2144,22 @@ private fun FilesScreen(
             }
             Spacer(Modifier.width(8.dp))
             SyncRoundButton(busy, sync)
+        }
+        // Icono de sincronizar en la propia carpeta vinculada
+        // (Ángel, 2027-01-01): bidireccional con el móvil.
+        val pairHere = remember(currentId, pairTick, refresh) {
+            if (activeChat == -1L) null
+            else FolderSync.pairForCloud(ctx, currentId) }
+        if (pairHere != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("⇄ " + pairHere.localPath, color = Muted,
+                    fontSize = 13.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                SyncRoundButton(busy) { syncPairNow(pairHere) }
+            }
         }
         if (showTrash || favOnly || currentId != "root") {
             Spacer(Modifier.height(6.dp))
@@ -2492,6 +2582,26 @@ private fun FilesScreen(
                             }
                         }
                     }
+                    if (!n.trashed && n.isDir) {
+                        val pair = FolderSync.pairForCloud(ctx, n.id)
+                        if (pair == null) MenuItem(
+                            "⇄ " + t("Sincronizar con carpeta del móvil…",
+                                "Sync with a phone folder…")) {
+                            menuFor = null; syncCloudFor = n }
+                        else {
+                            MenuItem("⇄ " + t("Sincronizar ahora con " +
+                                pair.localPath, "Sync now")) {
+                                menuFor = null; syncPairNow(pair) }
+                            MenuItem(t("Quitar sincronización",
+                                "Remove sync")) {
+                                FolderSync.removePair(ctx, pair)
+                                menuFor = null; pairTick++
+                                Toast.makeText(ctx,
+                                    t("Sincronización quitada", "Sync removed"),
+                                    Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                     if (!n.trashed) {
                         MenuItem("✏️ " + t("Renombrar", "Rename")) {
                             menuFor = null; renameFor = n }
@@ -2525,6 +2635,20 @@ private fun FilesScreen(
             dismissButton = {
                 TextButton(onClick = { menuFor = null }) {
                     Text(t("Cerrar", "Close")) } })
+    }
+    syncCloudFor?.let { n ->
+        LocalFolderPickerDialog(
+            t("Sincronizar «${n.name}» con…", "Sync with…"),
+            onDismiss = { syncCloudFor = null }) { localDir ->
+            syncCloudFor = null
+            run(t("Vinculando y sincronizando…", "Linking and syncing…"),
+                false) {
+                val pair = FolderSync.addPair(ctx, catalog, n.id,
+                    localDir.absolutePath)
+                FolderSync.syncPair(ctx, catalog, pair) { st -> setStatus(st) }
+            }
+            pairTick++
+        }
     }
 }
 
