@@ -50,6 +50,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/*.apk cloudtel-1.0.0.apk
+          VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          test -n "$VERSION"
+          cp app/build/outputs/apk/release/*.apk "cloudtel-$VERSION.apk"
           gh release delete apk-latest --yes --cleanup-tag || true
-          gh release create apk-latest cloudtel-1.0.0.apk --title "cloudtel 1.0.0" --notes "APK generada por GitHub Actions desde main."
+          gh release create apk-latest "cloudtel-$VERSION.apk" --title "cloudtel $VERSION" --notes "APK generada por GitHub Actions desde main."
