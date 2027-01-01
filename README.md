@@ -23,6 +23,8 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Título «Nube» arriba a la izquierda en Inicio (1.0.6): al tocarlo muestra
+  el nombre del canal y al tocarlo otra vez vuelve a «Nube».
 - Ojo 👁 en todos los campos de contraseña para verla al hacer clic (1.0.6).
 - Reproductor propio de audio y vídeo dentro de la app (1.0.6): clic en un
   archivo de audio o vídeo lo reproduce directamente, descifrando trozo a

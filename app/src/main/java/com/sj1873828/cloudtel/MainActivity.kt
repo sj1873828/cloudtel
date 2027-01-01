@@ -663,10 +663,15 @@ private fun HomeScreen(
                     val activeName = remember(activeChat, refresh) {
                         Store.chats(ctx).find { it.chatId == activeChat }
                     }
-                    Text(activeName?.displayName ?: t("Nube", "Cloud"),
+                    var showChannel by remember { mutableStateOf(false) }
+                    Text(if (showChannel)
+                            activeName?.displayName ?:
+                                t("Todos los almacenamientos", "All storages")
+                         else t("Nube", "Cloud"),
                         fontSize = 34.sp, letterSpacing = (-0.5).sp,
                         fontWeight = FontWeight.Bold, color = Ink,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { showChannel = !showChannel })
                     Text(if (activeName == null)
                             t("Tus archivos, siempre contigo",
                               "Your files, always with you")
