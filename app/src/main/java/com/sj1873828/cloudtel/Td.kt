@@ -68,7 +68,8 @@ object Td {
             request(TdApi.SetTdlibParameters(false, dir.absolutePath, dir.absolutePath,
                 ByteArray(0), true, true, true, false,
                 Store.secret(c, "api_id").toIntOrNull() ?: 0,
-                Store.secret(c, "api_hash"), "es", "Android", "", "1.0.2"))
+                Store.secret(c, "api_hash"), "es", "Android", "",
+                CloudtelBackup.appVersion(c)))
         } catch (e: Exception) { lastError = e.message ?: "$e"; authState = "error" }
     }
     fun request(f: TdApi.Function<*>): TdApi.Object {
