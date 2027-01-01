@@ -318,7 +318,23 @@ private fun Root() {
 
     LaunchedEffect(Unit) {
         if (Store.secret(ctx, "api_id").isNotEmpty()) {
-            Thread { Td.ensure(ctx, 30_000) }.start()
+            // Al abrir, primero el wdcat: de ahí se reconstruye
+            // toda la nube (carpetas, archivos y configuración).
+            scope.launch {
+                val remote = withContext(Dispatchers.IO) {
+                    Td.ensure(ctx, 30_000)
+                    if (Td.ready && Service.primaryChat(ctx) != 0L &&
+                        Service.password(ctx).isNotEmpty())
+                        Service.fetchCatalog(ctx) { st ->
+                            scope.launch { status = st } }
+                    else null
+                }
+                if (remote != null) {
+                    catalog = remote; refresh++
+                    status = t("Nube reconstruida desde el wdcat",
+                        "Cloud rebuilt from wdcat")
+                }
+            }
         }
     }
     if (crash != null) {
@@ -1145,6 +1161,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
     var code by remember { mutableStateOf("") }
     var tgPass by remember { mutableStateOf("") }
     var encPass by remember { mutableStateOf(Store.secret(ctx, "encryption_password")) }
+    var encPass2 by remember { mutableStateOf(Store.secret(ctx, "encryption_password_2")) }
     var chunk by remember { mutableStateOf(Service.chunkMb(ctx).toString()) }
     var rotation by remember { mutableStateOf(Store.getBool(ctx, "rotation", false)) }
     var chats by remember { mutableStateOf<List<TgChat>>(Store.chats(ctx)) }
@@ -1180,6 +1197,7 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Store.putSecret(ctx, "api_hash", apiHash.trim())
         Store.putSecret(ctx, "phone", phone.trim())
         Store.putSecret(ctx, "encryption_password", encPass)
+        Store.putSecret(ctx, "encryption_password_2", encPass2)
         Store.putInt(ctx, "chunk_mb", chunk.toIntOrNull()?.coerceIn(1, 1900) ?: 75)
         Store.putBool(ctx, "rotation", rotation)
     }
@@ -1240,6 +1258,18 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                 "Encryption password (all .bin files)")) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(encPass2, { encPass2 = it },
+            label = { Text(t("Segunda contraseña (opcional, doble cifrado)",
+                "Second password (optional, double encryption)")) },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth())
+        Text(t("Si pones las dos, archivos nuevos y wdcat se cifran " +
+                "dos veces (WDFD). Los antiguos con una sola se siguen " +
+                "leyendo. En otro dispositivo hacen falta las dos.",
+               "With both set, new files and wdcat are encrypted twice " +
+                "(WDFD). Old single-encrypted files still open. Both " +
+                "are needed on another device."),
+            color = Muted, fontSize = 13.sp)
         OutlinedTextField(chunk, { chunk = it.filter { c -> c.isDigit() } },
             label = { Text(t("Tamaño de trozo en MB (75 por defecto)",
                 "Chunk size in MB (75 by default)")) },
@@ -1346,13 +1376,15 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
         Spacer(Modifier.height(18.dp))
         Text(t("Copia cifrada", "Encrypted backup"), fontSize = 20.sp,
             fontWeight = FontWeight.Bold, color = Ink)
-        Text(t("Como en mediatel: la copia lleva configuración, canales, " +
-                "catálogo de carpetas y archivos y la sesión de Telegram, " +
-                "cifrada con contraseña. Exportar guarda directamente en " +
+        Text(t("La copia lleva configuración, canales, contraseñas y " +
+                "sesión, cifrada con contraseña. Al importar NO se toma " +
+                "el historial de la copia: la nube se reconstruye " +
+                "leyendo el wdcat del canal. Exportar guarda en " +
                 "Descargas/cloudtel.cloudtel.",
-               "Like mediatel: the backup carries settings, channels, the " +
-                "folder/file catalog and the Telegram session, encrypted " +
-                "with a password. Export saves straight to " +
+               "The backup carries settings, channels, passwords and " +
+                "session, encrypted with a password. Import does NOT " +
+                "take the backup history: the cloud is rebuilt from " +
+                "the channel wdcat. Export saves to " +
                 "Downloads/cloudtel.cloudtel."),
             color = Muted, fontSize = 13.sp)
         Row {
@@ -1436,10 +1468,14 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
             title = { Text(t("Importar copia cifrada", "Import encrypted backup")) },
             text = {
                 Column {
-                    Text(t("Se restauran configuración, canales, catálogo y " +
-                            "sesión. Si la contraseña no es, no se toca nada.",
-                           "Settings, channels, catalog and session are " +
-                            "restored. A wrong password changes nothing."),
+                    Text(t("Se restauran configuración, canales y sesión, " +
+                            "y la nube se reconstruye desde el wdcat del " +
+                            "canal, no del historial de la copia. Si la " +
+                            "contraseña no es, no se toca nada.",
+                           "Settings, channels and session are restored, " +
+                            "and the cloud is rebuilt from the channel " +
+                            "wdcat, not from the backup history. A wrong " +
+                            "password changes nothing."),
                         fontSize = 13.sp)
                     OutlinedTextField(importPass, { importPass = it },
                         label = { Text(t("Contraseña de la copia",
@@ -1468,13 +1504,17 @@ private fun SettingsScreen(catalog: Catalog, setStatus: (String) -> Unit,
                             apiHash = Store.secret(ctx, "api_hash")
                             phone = Store.secret(ctx, "phone")
                             encPass = Store.secret(ctx, "encryption_password")
+                            encPass2 = Store.secret(ctx, "encryption_password_2")
                             chunk = Service.chunkMb(ctx).toString()
                             rotation = Store.getBool(ctx, "rotation", false)
                             chats = Store.chats(ctx)
                             onImported()
                         }
-                        t("Copia importada: ${r.channels} canal(es), " +
+                        t("Copia importada y nube reconstruida desde el " +
+                            "wdcat: ${r.channels} canal(es), " +
                             "${r.dirs} carpeta(s), ${r.files} archivo(s)" +
+                            if (r.wdcatError.isNotEmpty())
+                                ". ⚠ " + r.wdcatError else "" +
                             if (r.hasSession) ". Sesión restaurada: si " +
                                 "Telegram pide código, ciérrala y ábrela de nuevo."
                             else "",

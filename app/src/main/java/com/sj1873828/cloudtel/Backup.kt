@@ -32,7 +32,7 @@ object CloudtelBackup {
 
     data class ExportResult(val channels: Int, val dirs: Int, val files: Int)
     data class ImportResult(val channels: Int, val dirs: Int, val files: Int,
-                            val hasSession: Boolean)
+                            val hasSession: Boolean, val wdcatError: String = "")
 
     private fun selectedChats(context: Context, selected: Set<Long>?): List<TgChat> {
         val all = Store.chats(context)
@@ -174,7 +174,8 @@ object CloudtelBackup {
             "telegram_api_id" to "api_id",
             "telegram_api_hash" to "api_hash",
             "telegram_phone" to "phone",
-            "encryption_password_secure" to "encryption_password")) {
+            "encryption_password_secure" to "encryption_password",
+            "encryption_password_2_secure" to "encryption_password_2")) {
             val value = Store.secret(context, storeKey)
             if (value.isNotEmpty()) secure.put(key, value)
         }
@@ -182,7 +183,7 @@ object CloudtelBackup {
             .put("app", "wdFotos")
             .put("kind", "full-backup")
             .put("version", 1)
-            .put("appVersion", "cloudtel-1.0.2")
+            .put("appVersion", "cloudtel-1.0.5")
             .put("prefs", prefMap)
             .put("secure", secure)
     }
@@ -426,21 +427,33 @@ object CloudtelBackup {
             Td.close()
             try {
                 if (hasSession) restoreSession(context, tmp)
-                val names = applyMeta(context, metaJson)
-                val (histNodes, histChats) = historyToNodes(history, names)
-                if (histChats.isNotEmpty()) {
-                    val cur = Store.chats(context)
-                    val add = histChats.filter { h -> cur.none { it.chatId == h.chatId } }
-                    if (add.isNotEmpty()) Store.saveChats(context, cur + add)
-                }
-                val importedNodes = (catalog?.nodes ?: emptyList()) + histNodes
-                val merged = mergeCatalog(context, Catalog(
-                    catalog?.revision ?: 0, catalog?.updatedAt ?: "",
-                    importedNodes.toMutableList()))
-                Store.saveCatalog(context, merged)
+                // Solo configuración, canales, contraseñas y sesión
+                // de la copia. El historial NO se toma del archivo
+                // importado (Ángel, 2027-01-01): la nube completa
+                // —carpetas, archivos y configuración— se
+                // reconstruye leyendo primero el wdcat del canal
+                // principal. El catálogo/histórico de la copia
+                // solo se validó arriba y queda para mediatel.
+                applyMeta(context, metaJson)
+                Store.saveCatalog(context, Catalog())
+                if (Store.secret(context, "api_id").isNotEmpty())
+                    Td.start(context)
+                var wdcatError = ""
+                var rebuilt = Catalog()
+                if (Service.primaryChat(context) != 0L &&
+                    Service.password(context).isNotEmpty()) {
+                    val remote = Service.fetchCatalog(context)
+                    if (remote != null) rebuilt = remote
+                    else if (!Service.lastCatalogFound && Td.ready) {
+                        // Canal nuevo sin wdcat: se crea vacío.
+                        Service.publishCatalog(context, rebuilt)
+                    } else wdcatError = Service.lastCatalogError.ifEmpty {
+                        "No se pudo leer el wdcat del canal" }
+                } else wdcatError = "Falta canal principal o contraseña " +
+                    "de cifrado: ponlos en Ajustes y sincroniza el wdcat"
                 return ImportResult(Store.chats(context).size,
-                    merged.nodes.count { it.isDir },
-                    merged.nodes.count { !it.isDir }, hasSession)
+                    rebuilt.nodes.count { it.isDir },
+                    rebuilt.nodes.count { !it.isDir }, hasSession, wdcatError)
             } finally {
                 if (Store.secret(context, "api_id").isNotEmpty())
                     Td.start(context)
@@ -564,6 +577,8 @@ object CloudtelBackup {
                     key == "telegram_phone" -> Store.putSecret(context, "phone", value)
                     key == "encryption_password_secure" || key == "encryption_password" ->
                         Store.putSecret(context, "encryption_password", value)
+                    key == "encryption_password_2_secure" ->
+                        Store.putSecret(context, "encryption_password_2", value)
                     key == "mediatel_webdav_password" ->
                         Store.putSecret(context, "webdav_password", value)
                     key.startsWith("mediatel_channel_password_") ->

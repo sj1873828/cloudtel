@@ -92,12 +92,20 @@ data class Node(
 
 data class Catalog(
     var revision: Long = 0, var updatedAt: String = "",
-    val nodes: MutableList<Node> = mutableListOf()
+    val nodes: MutableList<Node> = mutableListOf(),
+    // Configuración de la nube dentro del wdcat (Ángel,
+    // 2027-01-01): canales, principal, destino, troceo y
+    // rotación. El wdcat es la fuente de verdad completa:
+    // otro dispositivo lo lee primero y reconstruye carpetas,
+    // archivos y canales sin tomar el historial de una copia
+    // importada. Las contraseñas NO van aquí.
+    var config: JSONObject? = null
 ) {
     fun writeJson(out: OutputStream) {
         fun w(t: String) { out.write(t.toByteArray(Charsets.UTF_8)) }
         w("{\"format\":\"cloudtel-wdcat\",\"version\":1,\"revision\":" + revision +
-            ",\"updatedAt\":" + JSONObject.quote(updatedAt) + ",\"nodes\":[")
+            ",\"updatedAt\":" + JSONObject.quote(updatedAt) +
+            ",\"config\":" + (config?.toString() ?: "null") + ",\"nodes\":[")
         nodes.forEachIndexed { i, n -> if (i > 0) w(","); w(n.json().toString()) }
         w("]}")
         out.flush()
@@ -106,6 +114,7 @@ data class Catalog(
         fun parse(s: String): Catalog {
             val o = JSONObject(s)
             val c = Catalog(o.optLong("revision"), o.str("updatedAt"))
+            c.config = o.optJSONObject("config")
             val a = o.optJSONArray("nodes")
             if (a != null) for (i in 0 until a.length()) c.nodes.add(Node.from(a.getJSONObject(i)))
             return c

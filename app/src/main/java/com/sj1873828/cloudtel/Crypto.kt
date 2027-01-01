@@ -33,6 +33,58 @@ object Crypto {
 
     fun isWdf1(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDF1"
     fun isWdf2(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDF2"
+    // WDFD: doble cifrado opcional (Ángel, 2027-01-01). Marca
+    // WDFD + WDF1 exterior con la segunda contraseña envolviendo
+    // un WDF1 interior con la primera. Sin segunda contraseña se
+    // sigue escribiendo WDF1 normal, compatible con mediatel.
+    fun isWdfd(b: ByteArray) = b.size >= 4 && String(b, 0, 4) == "WDFD"
+
+    class EncryptOutputStream(out: OutputStream, password: String,
+                              password2: String) : OutputStream() {
+        private val outer: Encrypt1OutputStream?
+        private val inner: Encrypt1OutputStream
+        init {
+            if (password2.isEmpty()) {
+                outer = null; inner = Encrypt1OutputStream(out, password)
+            } else {
+                out.write("WDFD".toByteArray())
+                outer = Encrypt1OutputStream(out, password2)
+                inner = Encrypt1OutputStream(outer, password)
+            }
+        }
+        override fun write(b: Int) { inner.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) { inner.write(b, off, len) }
+        override fun flush() { inner.flush() }
+        override fun close() {
+            inner.finish(); outer?.finish()
+            inner.close()
+        }
+    }
+
+    // Descifra WDFD/WDF1 a out en streaming. WDFD exige la
+    // segunda contraseña; WDF1 antiguo se lee solo con la primera.
+    fun decrypt1OrDoubleTo(input: InputStream, out: OutputStream,
+                           password: String, password2: String) {
+        val head = ByteArray(4)
+        val buffered = java.io.BufferedInputStream(input)
+        buffered.mark(8)
+        var read = 0
+        while (read < 4) {
+            val n = buffered.read(head, read, 4 - read)
+            if (n < 0) break; read += n
+        }
+        if (isWdfd(head)) {
+            require(password2.isNotEmpty()) {
+                "Este archivo lleva doble cifrado: pon la segunda " +
+                "contraseña en Ajustes" }
+            val outerPlain = Decrypt1InputStream(buffered, password2)
+            Decrypt1InputStream(outerPlain, password).use { it.copyTo(out) }
+        } else {
+            buffered.reset()
+            Decrypt1InputStream(buffered, password).use { it.copyTo(out) }
+        }
+        out.flush()
+    }
 
     class Encrypt1OutputStream(private val out: OutputStream, password: String) : OutputStream() {
         private val cipher: Cipher
@@ -134,7 +186,8 @@ object Crypto {
     // Descifra wdcat.bin y wdcat.json: ambos van cifrados en Telegram
     // (cabecera WDCAT + WDF1, o WDF1 directo). Compatibilidad hacia
     // atrás: un wdcat.json antiguo en claro (empieza por '{') se lee igual.
-    fun wdcatDecodeFile(file: File, password: String): String {
+    fun wdcatDecodeFile(file: File, password: String,
+                        password2: String = ""): String {
         val head = ByteArray(8)
         file.inputStream().buffered().use { input ->
             var read = 0
@@ -158,8 +211,24 @@ object Crypto {
                     val n = input.skip((8 - skipped).toLong()).toInt()
                     require(n > 0) { "No es wdcat cifrado" }; skipped += n
                 }
-            } else require(isWdf1(head)) { "No es wdcat cifrado" }
-            val plain = Decrypt1InputStream(input, password)
+            } else require(isWdf1(head) || isWdfd(head)) { "No es wdcat cifrado" }
+            // WDCAT versión 2 = doble cifrado WDFD; versión 1 = WDF1.
+            val double = (String(head, 0, 5) == "WDCAT" && head[5].toInt() >= 2) ||
+                isWdfd(head)
+            val plain: InputStream = if (double) {
+                require(password2.isNotEmpty()) {
+                    "Este wdcat lleva doble cifrado: pon la segunda " +
+                    "contraseña en Ajustes" }
+                val skip = if (isWdfd(head)) 4 else 0
+                if (skip > 0) {
+                    var skipped = 0
+                    while (skipped < skip) {
+                        val n = input.skip((skip - skipped).toLong()).toInt()
+                        require(n > 0) { "No es wdcat cifrado" }; skipped += n
+                    }
+                }
+                Decrypt1InputStream(Decrypt1InputStream(input, password2), password)
+            } else Decrypt1InputStream(input, password)
             val out = StringBuilder()
             val reader = plain.bufferedReader(Charsets.UTF_8)
             val buf = CharArray(16384)

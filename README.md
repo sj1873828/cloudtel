@@ -9,7 +9,8 @@ subcarpetas y archivos como en una nube normal.
 
 - Login con tu cuenta de Telegram (api_id/api_hash propios, teléfono, código
   y 2FA si la pide), con TDLib, igual que mediatel.
-- Ajustes: contraseña de cifrado, tamaño de trozo (**75 MB por defecto**,
+- Ajustes: contraseña de cifrado, **segunda contraseña opcional**
+  (doble cifrado, ver abajo), tamaño de trozo (**75 MB por defecto**,
   configurable) y canales de almacenamiento (uno o varios; destino fijo o
   reparto en rotación entre canales, un archivo por canal por turno).
 - Subida: el archivo se lee en streaming, se trocea y cada trozo se cifra
@@ -44,9 +45,29 @@ descifra el resto como WDF1 (AES-256-GCM, clave PBKDF2-HMAC-SHA256 con
 120.000 iteraciones, sal de 16 bytes y nonce de 12 tras la marca `WDF1`,
 AAD `wdFotos-telegram-v1`); el resultado es el JSON de abajo.
 
-Al sincronizar, la app busca el wdcat más reciente (`wdcat.bin` o
+Al sincronizar —y automáticamente al abrir la app y tras importar
+una copia— la app busca el wdcat más reciente (`wdcat.bin` o
 `wdcat.json`) en el canal principal, lo descifra en streaming y
-reconstruye el árbol. Compatibilidad hacia atrás: un `wdcat.json` antiguo
+reconstruye el árbol. **El wdcat es la fuente de verdad completa**
+(1.0.5): dentro del JSON cifrado va también `config` con los
+canales de almacenamiento, canal principal y destino, tamaño de
+trozo y rotación, además de carpetas y archivos con sus trozos.
+Cada cambio republica el wdcat, así otro dispositivo lo lee primero
+y sabe la estructura completa de la nube. Las contraseñas no van
+en el wdcat.
+
+## Doble cifrado opcional (1.0.5)
+
+En Ajustes, **segunda contraseña** opcional. Si están las dos,
+los archivos nuevos se cifran dos veces: marca `WDFD` + WDF1
+exterior con la segunda contraseña envolviendo un WDF1 interior
+con la primera (AES-256-GCM y PBKDF2 en cada capa, sales y nonces
+distintos); el wdcat se publica como `WDCAT` versión 2 con la
+misma doble capa. Sin segunda contraseña todo sigue en WDF1
+normal, compatible con mediatel, y los archivos antiguos de una
+sola capa se siguen leyendo aunque luego se ponga la segunda.
+En otro dispositivo hacen falta las dos contraseñas para lo
+doblemente cifrado; la copia exportada las lleva dentro. Compatibilidad hacia atrás: un `wdcat.json` antiguo
 en claro se sigue leyendo, y al publicar se sustituye por la versión
 cifrada borrando las anteriores cercanas a la cabeza. Si no hay ninguno,
 crea el catálogo vacío y lo publica cifrado.
@@ -99,9 +120,14 @@ En Ajustes, **Exportar copia** e **Importar copia**, igual que mediatel:
   selector del sistema. Al terminar verifica la copia descifrándola
   y dice cuántos canales, carpetas y archivos lleva.
 - Importar elige el archivo, pide su contraseña, valida primero
-  (si la contraseña no es, no se toca nada) y restaura
-  configuración, canales, catálogo y sesión. **Acepta copias
-  `.cloudtel`, `.mediatel` y `.wdfotos`** con la misma contraseña.
+  (si la contraseña no es, no se toca nada) y restaura solo
+  configuración, canales, contraseñas y sesión. **No toma el
+  historial de la copia importada** (1.0.5): después lee el wdcat
+  del canal principal y reconstruye desde ahí carpetas, archivos
+  y configuración. Si el canal no tiene wdcat, lo crea vacío; si
+  no descifra, avisa y no usa el historial de la copia.
+  **Acepta copias `.cloudtel`, `.mediatel` y `.wdfotos`** con la
+  misma contraseña.
 - Formato: mismo contenedor que mediatel, zip cifrado entero con
   **WDF1** (AES-256-GCM, PBKDF2 120.000) en streaming, con
   `meta.json` (ajustes, canales y secretos, con
@@ -146,3 +172,5 @@ Sin telemetría y `allowBackup=false`. Español/inglés según el sistema.
 `.github/workflows/android-apk.yml` ya está creado en el repo
 (2026-12-31): cada push a `main` compila y publica la APK en la
 Release `apk-latest`. Copia de referencia en `docs/android-apk.yml`.
+
+Autor: Ángel
