@@ -594,6 +594,7 @@ private fun Root() {
                 }
             }
         }
+    }
 }
 
 @Composable
