@@ -23,6 +23,19 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Opciones Fossify en el menú ⋮ (1.0.10): Mostrar/No mostrar
+  ocultos, Recuento de columnas con check de 1 a 15 (o automático
+  con pellizco), tema oscuro, formato de fecha (15.02.2023,
+  15/02/2023, 15 febrero 2023… y formato 24 horas), Administrar
+  favoritos (carpetas de la nube y del dispositivo), Administrar
+  pestañas mostradas (Archivos / Archivos recientes / Análisis de
+  almacenamiento), tirar desde arriba para refrescar y mantener la
+  última fecha de modificación en las operaciones (renombrar,
+  mover, favorito, papelera, subir y descargar). En el desplegable
+  de almacenamiento aparece también el **almacenamiento interno
+  del dispositivo** (permiso de acceso a todos los archivos):
+  navegar carpetas con miniaturas, abrir, compartir, subir a la
+  nube cifrado, favorito, renombrar, nueva carpeta y borrar.
 - Miniaturas y reproductor (1.0.9): preview en lista y
   cuadrícula para imágenes, vídeos (fotograma) y audio con
   portada, guardada en la ficha del wdcat al subir y generada

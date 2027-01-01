@@ -6,7 +6,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -31,6 +33,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,23 +90,36 @@ private fun fmtSize(n: Long): String = when {
     n < 1024L * 1024 * 1024 -> "%.1f MB".format(n / 1048576.0)
     else -> "%.2f GB".format(n / 1073741824.0)
 }
+// Preferencias tipo Fossify (Ángel, 2027-01-01): tema oscuro,
+// formato de fecha y 24 horas, cargadas al arrancar y al cambiar.
+private var darkTheme = false
+private var datePattern = "dd/MM/yyyy"
+private var use24h = true
+private fun loadUiPrefs(c: android.content.Context) {
+    darkTheme = Store.getBool(c, "dark_theme", false)
+    datePattern = Store.get(c, "date_format", "dd/MM/yyyy")
+    use24h = Store.getBool(c, "use_24h", true)
+}
 private fun fmtDate(ts: Long): String =
-    if (ts <= 0) "" else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(ts))
+    if (ts <= 0) "" else SimpleDateFormat(
+        datePattern + if (use24h) " HH:mm" else " hh:mm a",
+        Locale.getDefault()).format(Date(ts))
+private fun isHiddenName(name: String) = name.startsWith(".")
 // Tema tipo Fossify File Manager (Ángel, 2027-01-01):
 // fondo claro, buscador azul claro redondeado, carpetas azules.
-private val Blue = Color(0xFF5B8CC0)
-private val FolderBlue = Color(0xFF8FB3D9)
+private val Blue get() = if (darkTheme) Color(0xFF7FB2E5) else Color(0xFF5B8CC0)
+private val FolderBlue get() = if (darkTheme) Color(0xFF6E97C4) else Color(0xFF8FB3D9)
 private val Lilac = Color(0xFF9B7EDE)
-private val Ink = Color(0xFF102A43)
-private val Muted = Color(0xFF6B7C8D)
-private val CardBg = Color.White
-private val IosBg = Color(0xFFFBFDFF)
-private val IosSearch = Color(0xFFDCE9F5)
-private val IosSep = Color(0xFFD8E4F0)
-private val FossifyBar = Color(0xFFE6EFF8)
-private val FossifyDialog = Color(0xFFEDEAF6)
+private val Ink get() = if (darkTheme) Color(0xFFE8F1FA) else Color(0xFF102A43)
+private val Muted get() = if (darkTheme) Color(0xFF9DB2C6) else Color(0xFF6B7C8D)
+private val CardBg get() = if (darkTheme) Color(0xFF16232F) else Color.White
+private val IosBg get() = if (darkTheme) Color(0xFF0D161F) else Color(0xFFFBFDFF)
+private val IosSearch get() = if (darkTheme) Color(0xFF1D2E3E) else Color(0xFFDCE9F5)
+private val IosSep get() = if (darkTheme) Color(0xFF2A3D4F) else Color(0xFFD8E4F0)
+private val FossifyBar get() = if (darkTheme) Color(0xFF14212E) else Color(0xFFE6EFF8)
+private val FossifyDialog get() = if (darkTheme) Color(0xFF1B2836) else Color(0xFFEDEAF6)
 private val IosGreen = Color(0xFF34C759)
-private val LilacBg = Color(0xFFEFF0FE)
+private val LilacBg get() = if (darkTheme) Color(0xFF232038) else Color(0xFFEFF0FE)
 private val FolderColors = listOf(Color(0xFF4DA3FF), Color(0xFF9B7EDE),
     Color(0xFF3FBF7F), Color(0xFFFFB84D), Color(0xFFFF7A93))
 private fun extOf(n: Node) = n.name.substringAfterLast('.', "").lowercase()
@@ -135,7 +151,7 @@ private fun relDate(ts: Long): String {
                     "$h hour" + (if (h == 1L) "" else "s") + " ago")
         d < 30 -> t("Hace $d día" + if (d == 1L) "" else "s",
                     "$d day" + (if (d == 1L) "" else "s") + " ago")
-        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ts))
+        else -> fmtDate(ts)
     }
 }
 private fun chatIcon(kind: String) = when (kind) {
@@ -593,18 +609,29 @@ private fun NodeIcon(n: Node, size: Int = 52) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadUiPrefs(this)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(
+            var dark by remember { mutableStateOf(darkTheme) }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme(
+                primary = Blue, background = IosBg, surface = CardBg,
+                onBackground = Ink, onSurface = Ink,
+                surfaceVariant = CardBg, onSurfaceVariant = Muted,
+                outline = IosSep) else lightColorScheme(
                 primary = Blue, background = IosBg,
                 surface = Color.White, onBackground = Ink,
                 onSurface = Ink, surfaceVariant = CardBg,
-                onSurfaceVariant = Muted, outline = IosSep)) { Root() }
+                onSurfaceVariant = Muted, outline = IosSep)) {
+                Root(dark) { v ->
+                    dark = v; darkTheme = v
+                    Store.putBool(this@MainActivity, "dark_theme", v)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun Root() {
+private fun Root(dark: Boolean, setDark: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf(Store.loadCatalog(ctx)) }
@@ -617,6 +644,11 @@ private fun Root() {
     var currentId by remember { mutableStateOf("root") }
     var showTrash by remember { mutableStateOf(false) }
     var crash by remember { mutableStateOf(CrashLog.last(ctx)) }
+    var prefsTick by remember { mutableIntStateOf(0) }
+    fun prefsChanged() { loadUiPrefs(ctx); prefsTick++; refresh++ }
+    val showTabFiles = Store.getBool(ctx, "tab_files", true)
+    val showTabRecents = Store.getBool(ctx, "tab_recents", true)
+    val showTabStorage = Store.getBool(ctx, "tab_storage", true)
     // Reproductor global: audio primero en mini encima de las
     // pestañas inferiores, al tocar la portada se abre grande;
     // vídeo directamente a pantalla completa.
@@ -766,6 +798,7 @@ private fun Root() {
             Store.putBool(ctx, "rotation", false)
         }
         currentId = "root"; showTrash = false; refresh++
+        if (chatId == -1L) screen = "files"
     }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(IosBg).statusBarsPadding()) {
@@ -796,7 +829,24 @@ private fun Root() {
                                    "Account, encryption and storages"),
                                 color = Muted, fontSize = 14.sp)
                         }
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                            .background(IosSearch)
+                            .clickable { fossifyOptionsRequest++ },
+                            contentAlignment = Alignment.Center) {
+                            SfIcon("dots", Ink, 22) }
                     }
+                    FossifyOptions(catalog, dark, setDark,
+                        { prefsChanged() },
+                        { label, publish, block -> run(label, publish, block) },
+                        openCloudFolder = { id ->
+                            currentId = id; screen = "files" },
+                        openLocalFolder = { path ->
+                            Store.put(ctx, "local_path", path)
+                            selectStorage(-1) },
+                        goSettings = {}, sync = { sync() },
+                        showFavorites = { screen = "fav" },
+                        showTrash = { showTrash = true; screen = "files" })
                     SettingsScreen(catalog, { m -> status = m }, { refresh++ },
                         { sync() }, { catalog = Store.loadCatalog(ctx); refresh++ })
                 }
@@ -805,19 +855,23 @@ private fun Root() {
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, { sync() },
                     { screen = "files" }, { id -> currentId = id; screen = "files" },
-                    { n, q -> startPlay(n, q) })
+                    { n, q -> startPlay(n, q) }, dark, setDark,
+                    { prefsChanged() }, prefsTick,
+                    { screen = "settings" }, { screen = "fav" })
                 "fav" -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
                     true, homeQuery, { sync() }, { screen = "settings" },
-                    { n, q -> startPlay(n, q) })
+                    { n, q -> startPlay(n, q) }, dark, setDark,
+                    { prefsChanged() }, prefsTick)
                 else -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
                     false, homeQuery, { sync() }, { screen = "settings" },
-                    { n, q -> startPlay(n, q) })
+                    { n, q -> startPlay(n, q) }, dark, setDark,
+                    { prefsChanged() }, prefsTick)
             }
         }
         // Mini reproductor de audio encima de las pestañas
@@ -826,7 +880,7 @@ private fun Root() {
         val miniNode = playNode
         if (miniNode != null && isAudio(miniNode) && !playerExpanded) {
             Row(Modifier.fillMaxWidth()
-                .shadow(8.dp).background(Color.White)
+                .shadow(8.dp).background(CardBg)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp)
@@ -868,10 +922,17 @@ private fun Root() {
         Row(Modifier.fillMaxWidth()
             .background(FossifyBar)
             .navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
-            for ((id, icon, label) in listOf(
+            val tabs = listOf(
                 Triple("files", "folder", t("Archivos", "Files")),
                 Triple("home", "clock", t("Recientes", "Recent")),
-                Triple("settings", "storage", t("Almacenamiento", "Storage")))) {
+                Triple("settings", "storage", t("Almacenamiento", "Storage")))
+                .filter { (id, _, _) -> when (id) {
+                    "files" -> showTabFiles
+                    "home" -> showTabRecents
+                    else -> showTabStorage } }
+                .ifEmpty { listOf(Triple("files", "folder",
+                    t("Archivos", "Files"))) }
+            for ((id, icon, label) in tabs) {
                 val selectedTab = screen == id || (id == "files" && screen == "fav")
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .clickable { screen = id; if (id == "files") showTrash = false }
@@ -940,7 +1001,9 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
         .background(FossifyDialog)
         .clickable { open = true }.padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(if (active == null) t("Nube · Todos los almacenamientos",
+        Text(if (activeChat == -1L) t("Almacenamiento interno",
+                "Internal storage")
+             else if (active == null) t("Nube · Todos los almacenamientos",
                 "Cloud · All storages")
              else active.displayName +
                 if (active.chatId == primary) " · " +
@@ -961,6 +1024,9 @@ private fun StorageSelector(catalog: Catalog, activeChat: Long,
                             "and store files. The primary stores " +
                             "wdcat.bin and wdcat.json on sync."),
                         fontSize = 13.sp, color = Muted)
+                    MenuItem((if (activeChat == -1L) "✓ " else "") +
+                        t("Almacenamiento interno", "Internal storage")) {
+                        selectStorage(-1); open = false }
                     MenuItem((if (activeChat == 0L) "✓ " else "") +
                         t("Todos los almacenamientos", "All storages")) {
                         selectStorage(0); open = false }
@@ -1014,6 +1080,273 @@ private fun FossifySearchBar(query: String, setQuery: (String) -> Unit,
     }
 }
 
+
+// Opciones del menú ⋮ tipo Fossify (Ángel, 2027-01-01):
+// ocultos, columnas, tema oscuro, fecha, favoritos, pestañas,
+// tirar para refrescar y mantener fecha de modificación.
+@Composable
+private fun FossifyOptions(
+    catalog: Catalog, dark: Boolean, setDark: (Boolean) -> Unit,
+    prefsChanged: () -> Unit, run: (String, Boolean, suspend () -> String) -> Unit,
+    openCloudFolder: (String) -> Unit, openLocalFolder: (String) -> Unit,
+    goSettings: () -> Unit, sync: () -> Unit,
+    showFavorites: () -> Unit = {}, showTrash: () -> Unit = {},
+    extra: @Composable () -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf("") }
+    // El botón ⋮ lo pinta la barra de búsqueda; aquí solo se
+    // expone el diálogo mediante un estado compartido simple:
+    // se abre con el evento guardado en preferencias de sesión.
+    LaunchedEffect(Unit) { }
+    if (open) {
+        AlertDialog(onDismissRequest = { open = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Opciones", "Options"), color = Ink) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                extra()
+                val showHidden = Store.getBool(ctx, "show_hidden", false)
+                MenuItem(if (showHidden) t("No mostrar ocultos", "Hide hidden")
+                         else t("Mostrar ocultos", "Show hidden")) {
+                    Store.putBool(ctx, "show_hidden", !showHidden)
+                    open = false; prefsChanged() }
+                MenuItem(t("Recuento de columnas", "Column count")) {
+                    open = false; sub = "columns" }
+                MenuItem(if (dark) t("Tema claro", "Light theme")
+                         else t("Tema oscuro", "Dark theme")) {
+                    open = false; setDark(!dark); prefsChanged() }
+                MenuItem(t("Formato de fecha", "Date format")) {
+                    open = false; sub = "date" }
+                MenuItem(t("Administrar favoritos", "Manage favorites")) {
+                    open = false; sub = "favorites" }
+                MenuItem(t("Favoritos", "Favorites")) {
+                    open = false; showFavorites() }
+                MenuItem(t("Administrar pestañas mostradas", "Manage shown tabs")) {
+                    open = false; sub = "tabs" }
+                val pull = Store.getBool(ctx, "pull_refresh", true)
+                MenuItem((if (pull) "✓ " else "") +
+                    t("Tirar desde arriba para refrescar", "Pull down to refresh")) {
+                    Store.putBool(ctx, "pull_refresh", !pull)
+                    open = false; prefsChanged() }
+                val keep = Store.getBool(ctx, "keep_mtime", true)
+                MenuItem((if (keep) "✓ " else "") +
+                    t("Mantener la última fecha de modificación",
+                      "Keep last modified date")) {
+                    Store.putBool(ctx, "keep_mtime", !keep)
+                    open = false; prefsChanged() }
+                MenuItem(t("Papelera", "Trash")) { open = false; showTrash() }
+                MenuItem(t("Sincronizar wdcat", "Sync wdcat")) {
+                    open = false; sync() }
+                MenuItem(t("Almacenamiento y ajustes", "Storage and settings")) {
+                    open = false; goSettings() }
+            } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { open = false }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
+    when (sub) {
+        "columns" -> {
+            val cur = Store.getInt(ctx, "columns", 0)
+            AlertDialog(onDismissRequest = { sub = "" },
+                containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+                title = { Text(t("Recuento de columnas", "Column count"), color = Blue) },
+                text = { LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    item { Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            Store.putInt(ctx, "columns", 0)
+                            Store.putBool(ctx, "grid", true)
+                            sub = ""; prefsChanged() }) {
+                        Checkbox(cur == 0, { Store.putInt(ctx, "columns", 0)
+                            Store.putBool(ctx, "grid", true)
+                            sub = ""; prefsChanged() })
+                        Text(t("Automático (pellizco)", "Automatic (pinch)"),
+                            color = Ink, fontSize = 16.sp) } }
+                    items((1..15).toList()) { n ->
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                Store.putInt(ctx, "columns", n)
+                                Store.putBool(ctx, "grid", true)
+                                sub = ""; prefsChanged() }) {
+                            Checkbox(cur == n, {
+                                Store.putInt(ctx, "columns", n)
+                                Store.putBool(ctx, "grid", true)
+                                sub = ""; prefsChanged() })
+                            Text(if (n == 1) t("1 columna", "1 column")
+                                 else t("$n columnas", "$n columns"),
+                                color = Ink, fontSize = 16.sp)
+                        }
+                    }
+                } },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { sub = "" }) {
+                    Text(t("Cancelar", "Cancel"), color = Blue) } })
+        }
+        "date" -> {
+            var tmp by remember { mutableStateOf(Store.get(ctx, "date_format", "dd/MM/yyyy")) }
+            var tmp24 by remember { mutableStateOf(Store.getBool(ctx, "use_24h", true)) }
+            AlertDialog(onDismissRequest = { sub = "" },
+                containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+                title = { Text(t("Formato de fecha", "Date format"), color = Blue) },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val sample = java.util.Calendar.getInstance().apply {
+                        set(2023, 1, 15, 13, 5) }.time
+                    for (pat in listOf("dd.MM.yyyy", "dd/MM/yyyy", "MM/dd/yyyy",
+                        "dd-MM-yyyy", "MM-dd-yyyy", "yyyy-MM-dd",
+                        "dd MMMM yyyy", "MMMM dd yyyy")) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { tmp = pat }) {
+                            RadioButton(tmp == pat, { tmp = pat })
+                            Text(SimpleDateFormat(pat, Locale.getDefault())
+                                .format(sample), color = Ink, fontSize = 16.sp)
+                        }
+                    }
+                    HorizontalDivider(color = IosSep,
+                        modifier = Modifier.padding(vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { tmp24 = !tmp24 }) {
+                        Checkbox(tmp24, { tmp24 = it })
+                        Text(t("Usar el formato 24 horas", "Use 24-hour format"),
+                            color = Ink, fontSize = 16.sp)
+                    }
+                } },
+                confirmButton = { TextButton(onClick = {
+                    Store.put(ctx, "date_format", tmp)
+                    Store.putBool(ctx, "use_24h", tmp24)
+                    sub = ""; prefsChanged()
+                }) { Text(t("De acuerdo", "OK"), color = Blue) } },
+                dismissButton = { TextButton(onClick = { sub = "" }) {
+                    Text(t("Cancelar", "Cancel"), color = Blue) } })
+        }
+        "tabs" -> {
+            var f by remember { mutableStateOf(Store.getBool(ctx, "tab_files", true)) }
+            var r by remember { mutableStateOf(Store.getBool(ctx, "tab_recents", true)) }
+            var a by remember { mutableStateOf(Store.getBool(ctx, "tab_storage", true)) }
+            AlertDialog(onDismissRequest = { sub = "" },
+                containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+                title = { Text(t("Administrar pestañas mostradas",
+                    "Manage shown tabs"), color = Ink) },
+                text = { Column {
+                    for ((label, value, set) in listOf(
+                        Triple(t("Archivos", "Files"), f, { v: Boolean -> f = v }),
+                        Triple(t("Archivos recientes", "Recent files"), r,
+                            { v: Boolean -> r = v }),
+                        Triple(t("Análisis de almacenamiento", "Storage analysis"), a,
+                            { v: Boolean -> a = v }))) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { set(!value) }) {
+                            Checkbox(value, { set(it) })
+                            Text(label, color = Ink, fontSize = 16.sp)
+                        }
+                    }
+                } },
+                confirmButton = { TextButton(onClick = {
+                    if (!f && !r && !a) f = true
+                    Store.putBool(ctx, "tab_files", f)
+                    Store.putBool(ctx, "tab_recents", r)
+                    Store.putBool(ctx, "tab_storage", a)
+                    sub = ""; prefsChanged()
+                }) { Text(t("De acuerdo", "OK"), color = Blue) } },
+                dismissButton = { TextButton(onClick = { sub = "" }) {
+                    Text(t("Cancelar", "Cancel"), color = Blue) } })
+        }
+        "favorites" -> {
+            var tick by remember { mutableIntStateOf(0) }
+            val localFavs = remember(tick) {
+                Store.get(ctx, "fav_local_paths").split("\n")
+                    .filter { it.isNotEmpty() } }
+            AlertDialog(onDismissRequest = { sub = "" },
+                containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+                title = { Text(t("Administrar favoritos", "Manage favorites"),
+                    color = Ink) },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(t("Seleccione una carpeta", "Select a folder"),
+                        color = Blue, fontSize = 16.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(t("Nube", "Cloud"), fontWeight = FontWeight.Bold, color = Ink)
+                    val folders = catalog.nodes.filter { it.isDir && !it.trashed }
+                    if (folders.isEmpty()) Text(t("Sin carpetas en la nube",
+                        "No cloud folders"), color = Muted)
+                    for (n in folders) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(n.favorite, { on ->
+                                n.favorite = on; tick++
+                                run(t("Guardando…", "Saving…"), true) {
+                                    t("Favoritos guardados", "Favorites saved") }
+                            })
+                            Column(Modifier.weight(1f).clickable {
+                                sub = ""; openCloudFolder(n.id) }) {
+                                Text(n.name, color = Ink, fontSize = 16.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val count = catalog.nodes.count {
+                                    it.parentId == n.id && !it.trashed }
+                                Text("$count " + t(if (count == 1) "elemento"
+                                    else "elementos",
+                                    if (count == 1) "item" else "items"),
+                                    color = Muted, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(t("Almacenamiento interno", "Internal storage"),
+                        fontWeight = FontWeight.Bold, color = Ink)
+                    if (localFavs.isEmpty()) Text(t(
+                        "Sin carpetas favoritas del dispositivo. En el " +
+                        "almacenamiento interno, mantén pulsada una " +
+                        "carpeta y toca Favorito.",
+                        "No device favorite folders. In internal storage, " +
+                        "long-press a folder and tap Favorite."), color = Muted)
+                    for (path in localFavs) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(true, { on ->
+                                if (!on) {
+                                    Store.put(ctx, "fav_local_paths",
+                                        localFavs.filter { it != path }
+                                            .joinToString("\n"))
+                                    tick++; prefsChanged()
+                                }
+                            })
+                            Column(Modifier.weight(1f).clickable {
+                                sub = ""; openLocalFolder(path) }) {
+                                Text(File(path).name.ifEmpty { path }, color = Ink,
+                                    fontSize = 16.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                                Text(path, color = Muted, fontSize = 12.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                } },
+                confirmButton = { TextButton(onClick = { sub = "" }) {
+                    Text(t("De acuerdo", "OK"), color = Blue) } },
+                dismissButton = { TextButton(onClick = { sub = "" }) {
+                    Text(t("Cancelar", "Cancel"), color = Blue) } })
+        }
+    }
+    // Apertura desde fuera: la barra de búsqueda guarda la
+    // petición en un estado global de sesión.
+    if (fossifyOptionsRequest > 0) {
+        LaunchedEffect(fossifyOptionsRequest) {
+            open = true; fossifyOptionsRequest = 0
+        }
+    }
+}
+private var fossifyOptionsRequest by mutableIntStateOf(0)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PullRefresh(enabled: Boolean, busy: Boolean, onRefresh: () -> Unit,
+                        content: @Composable () -> Unit) {
+    if (!enabled) { content(); return }
+    PullToRefreshBox(isRefreshing = busy, onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()) { content() }
+}
+
 @Composable
 private fun HomeScreen(
     catalog: Catalog, activeChat: Long, selectStorage: (Long) -> Unit,
@@ -1021,7 +1354,10 @@ private fun HomeScreen(
     run: (String, Boolean, suspend () -> String) -> Unit,
     setStatus: (String) -> Unit, sync: () -> Unit, goFiles: () -> Unit,
     openFolder: (String) -> Unit,
-    onPlay: (Node, List<Node>) -> Unit = { _, _ -> }
+    onPlay: (Node, List<Node>) -> Unit = { _, _ -> },
+    dark: Boolean = false, setDark: (Boolean) -> Unit = {},
+    prefsChanged: () -> Unit = {}, prefsTick: Int = 0,
+    goSettings: () -> Unit = {}, goFav: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var plusMenu by remember { mutableStateOf(false) }
@@ -1049,12 +1385,15 @@ private fun HomeScreen(
               "$count file(s) uploaded encrypted")
         }
     }
-    val files = remember(catalog, activeChat, query, refresh) {
+    val showHidden = Store.getBool(ctx, "show_hidden", false)
+    val files = remember(catalog, activeChat, query, refresh, prefsTick) {
         catalog.nodes.filter { !it.trashed && belongsTo(catalog, it, activeChat) &&
+            (showHidden || !isHiddenName(it.name)) &&
             (query.isBlank() || it.name.contains(query, true)) }
     }
     val recents = files.sortedByDescending { it.modifiedAt }.take(20)
     Box(Modifier.fillMaxSize()) {
+    PullRefresh(Store.getBool(ctx, "pull_refresh", true), busy, sync) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -1088,8 +1427,9 @@ private fun HomeScreen(
             }
         }
         item { FossifySearchBar(query, setQuery,
-            onDots = { plusMenu = true }) }
-        item { StorageSelector(catalog, activeChat, selectStorage, refresh) }
+            onDots = { fossifyOptionsRequest++ }) }
+        item { StorageSelector(catalog, activeChat, { id ->
+            selectStorage(id); if (id == -1L) goFiles() }, refresh) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Archivos recientes", "Recent files"), fontSize = 20.sp,
@@ -1099,7 +1439,21 @@ private fun HomeScreen(
                     Text(t("Ver todos", "See all") + " ›", color = Blue) }
             }
         }
-        if (recents.isEmpty()) item {
+        if (activeChat == -1L) item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(LilacBg).clickable { goFiles() }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                SfIcon("folder", Blue, 28)
+                Spacer(Modifier.width(12.dp))
+                Text(t("Almacenamiento interno del dispositivo: " +
+                        "toca para ver tus carpetas y archivos.",
+                       "Device internal storage: tap to see your " +
+                        "folders and files."), color = Ink,
+                    modifier = Modifier.weight(1f))
+                SfIcon("chevron", Lilac, 20)
+            }
+        }
+        if (recents.isEmpty() && activeChat != -1L) item {
             Text(t("Todavía no hay archivos aquí. Toca ＋ para subir.",
                    "No files here yet. Tap ＋ to upload."), color = Muted)
         }
@@ -1154,12 +1508,19 @@ private fun HomeScreen(
             Spacer(Modifier.height(90.dp))
         }
     }
+    }
     Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
         .size(64.dp).shadow(6.dp, RoundedCornerShape(18.dp))
         .clip(RoundedCornerShape(18.dp)).background(Blue)
         .clickable { plusMenu = true }, contentAlignment = Alignment.Center) {
         SfIcon("plus", Color.White, 28) }
     }
+    FossifyOptions(catalog, dark, setDark, prefsChanged, run,
+        openCloudFolder = { openFolder(it) },
+        openLocalFolder = { path ->
+            Store.put(ctx, "local_path", path); selectStorage(-1); goFiles() },
+        goSettings = goSettings, sync = sync,
+        showFavorites = goFav)
     if (plusMenu) {
         AlertDialog(onDismissRequest = { plusMenu = false },
             title = { Text(t("Añadir", "Add")) },
@@ -1197,6 +1558,327 @@ private fun HomeScreen(
     }
 }
 
+// Almacenamiento interno del dispositivo (Ángel, 2027-01-01):
+// seleccionable en el desplegable, como en Fossify.
+@Composable
+private fun LocalThumb(f: File, modifier: Modifier, iconSize: Int = 52) {
+    val bmp = remember(f.absolutePath, f.lastModified()) {
+        try {
+            val ext = f.extension.lowercase()
+            when {
+                ext in setOf("jpg","jpeg","png","gif","webp","bmp","heic") -> {
+                    val o = android.graphics.BitmapFactory.Options()
+                        .apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+                    var sample = 1
+                    while (o.outWidth / sample > 320 || o.outHeight / sample > 320)
+                        sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(f.absolutePath,
+                        android.graphics.BitmapFactory.Options()
+                            .apply { inSampleSize = sample })
+                }
+                ext in setOf("mp4","mkv","avi","mov","webm","mp3","flac",
+                    "ogg","wav","m4a") -> {
+                    val r = android.media.MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(f.absolutePath)
+                        r.embeddedPicture?.let {
+                            android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)
+                        } ?: r.getFrameAtTime(1_000_000,
+                            android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } finally { r.release() }
+                }
+                else -> null
+            }
+        } catch (e: Exception) { null }
+    }
+    if (bmp != null) Image(bmp.asImageBitmap(), null, modifier
+        .clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+    else if (f.isDirectory) Box(modifier, contentAlignment = Alignment.Center) {
+        FolderGlyph(iconSize) }
+    else Box(modifier.clip(RoundedCornerShape(12.dp)).background(IosSearch),
+        contentAlignment = Alignment.Center) {
+        SfIcon(when (f.extension.lowercase()) {
+            "mp3","flac","ogg","wav","m4a" -> "audio"
+            "mp4","mkv","avi","mov","webm" -> "video"
+            "pdf" -> "doc"; else -> "doc" }, Blue, (iconSize * 0.58).toInt())
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LocalFilesArea(
+    catalog: Catalog, cloudFolderId: String, query: String,
+    sort: String, sortAsc: Boolean, sortNumeric: Boolean,
+    grid: Boolean, columns: Int, cellSize: Int, pinch: (Float) -> Unit,
+    showHidden: Boolean, refresh: Int, busy: Boolean,
+    run: (String, Boolean, suspend () -> String) -> Unit,
+    setStatus: (String) -> Unit, prefsChanged: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val root = Environment.getExternalStorageDirectory()
+    var path by remember {
+        mutableStateOf(Store.get(ctx, "local_path").let {
+            val f = File(it)
+            if (it.isNotEmpty() && f.isDirectory) f else root }) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refresh) {
+        val f = File(Store.get(ctx, "local_path"))
+        if (f.isDirectory && f.absolutePath != path.absolutePath) path = f
+    }
+    var menuFor by remember { mutableStateOf<File?>(null) }
+    var renameFor by remember { mutableStateOf<File?>(null) }
+    var deleteFor by remember { mutableStateOf<File?>(null) }
+    var newFolder by remember { mutableStateOf(false) }
+    val hasAccess = remember(tick, refresh) {
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else root.canRead() }
+    fun go(f: File) { path = f; Store.put(ctx, "local_path", f.absolutePath) }
+    BackHandler(enabled = path.absolutePath != root.absolutePath) {
+        path.parentFile?.let { go(it) } }
+    val entries = remember(path, query, sort, sortAsc, sortNumeric,
+        showHidden, tick, refresh, hasAccess) {
+        if (!hasAccess) emptyList()
+        else (path.listFiles()?.toList() ?: emptyList())
+            .filter { (showHidden || !isHiddenName(it.name)) &&
+                (query.isBlank() || it.name.contains(query, true)) }
+            .sortedWith(Comparator { a, b ->
+                if (a.isDirectory != b.isDirectory)
+                    return@Comparator if (a.isDirectory) -1 else 1
+                val c = when (sort) {
+                    "size" -> a.length().compareTo(b.length())
+                    "date" -> a.lastModified().compareTo(b.lastModified())
+                    "ext" -> a.extension.lowercase()
+                        .compareTo(b.extension.lowercase())
+                    else -> naturalCompare(a.name, b.name, sortNumeric)
+                }
+                if (sortAsc) c else -c
+            })
+    }
+    fun mimeOf(f: File): String =
+        android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+    fun openFile(f: File) {
+        try {
+            val uri = FileProvider.getUriForFile(ctx,
+                ctx.packageName + ".files", f)
+            ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeOf(f))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (e: Exception) {
+            Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+    }
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { go(root) }) {
+                Text(t("Almacenamiento interno", "Internal storage"),
+                    color = if (path == root) Ink else Muted) }
+            val rel = path.absolutePath.removePrefix(root.absolutePath)
+                .trim('/')
+            if (rel.isNotEmpty()) Text("› " + rel.replace("/", " › "),
+                color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!hasAccess) {
+            Column(Modifier.fillMaxSize().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Text(t("cloudtel necesita permiso de acceso a todos " +
+                        "los archivos para mostrar el almacenamiento " +
+                        "interno, como Fossify File Manager.",
+                       "cloudtel needs all-files access to show internal " +
+                        "storage, like Fossify File Manager."),
+                    color = Muted)
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = {
+                    try {
+                        ctx.startActivity(Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + ctx.packageName)))
+                    } catch (e: Exception) {
+                        ctx.startActivity(Intent(
+                            Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                }) { Text(t("Dar permiso", "Grant permission")) }
+                TextButton(onClick = { tick++ }) {
+                    Text(t("Ya lo di, reintentar", "Granted, retry")) }
+            }
+        } else if (entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(t("Carpeta vacía", "Empty folder"), color = Muted) }
+        } else PullRefresh(Store.getBool(ctx, "pull_refresh", true),
+            false, { tick++ }) {
+            if (grid) LazyVerticalGrid(
+                if (columns > 0) GridCells.Fixed(columns)
+                else GridCells.Adaptive(cellSize.dp),
+                Modifier.fillMaxSize().pinchZoom { pinch(it) },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = 96.dp)) {
+                items(entries, key = { it.absolutePath }) { f ->
+                    Column(Modifier.combinedClickable(
+                        onClick = { if (f.isDirectory) go(f) else openFile(f) },
+                        onLongClick = { menuFor = f })
+                        .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (f.isDirectory) FolderGlyph(64)
+                        else LocalThumb(f,
+                            Modifier.fillMaxWidth().aspectRatio(1f), 64)
+                        Spacer(Modifier.height(6.dp))
+                        Text(f.name, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 13.sp, color = Ink)
+                    }
+                }
+            } else LazyColumn(Modifier.fillMaxSize().pinchZoom { pinch(it) },
+                contentPadding = PaddingValues(bottom = 96.dp)) {
+                items(entries, key = { it.absolutePath }) { f ->
+                    val thumb = (cellSize * 0.62f).toInt().coerceIn(40, 118)
+                    Row(Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { if (f.isDirectory) go(f) else openFile(f) },
+                        onLongClick = { menuFor = f })
+                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        LocalThumb(f, Modifier.size(thumb.dp), thumb)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, color = Ink,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(if (f.isDirectory) {
+                                    val c = f.listFiles()?.size ?: 0
+                                    "$c " + t(if (c == 1) "elemento" else "elementos",
+                                        if (c == 1) "item" else "items")
+                                } else fmtSize(f.length()) + " · " +
+                                    fmtDate(f.lastModified()),
+                                fontSize = 14.sp, color = Muted)
+                        }
+                        TextButton(onClick = { menuFor = f }) {
+                            SfIcon("dots", Muted, 20) }
+                    }
+                }
+            }
+        }
+    }
+    Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        .size(64.dp).shadow(6.dp, RoundedCornerShape(18.dp))
+        .clip(RoundedCornerShape(18.dp)).background(Blue)
+        .clickable { newFolder = true }, contentAlignment = Alignment.Center) {
+        SfIcon("plus", Color.White, 28) }
+    }
+    if (newFolder) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { newFolder = false },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Nueva carpeta", "New folder"), color = Ink) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true,
+                label = { Text(t("Nombre", "Name")) }) },
+            confirmButton = { TextButton(onClick = {
+                if (name.isNotBlank()) {
+                    File(path, name.trim()).mkdirs(); tick++
+                }
+                newFolder = false
+            }) { Text(t("Crear", "Create"), color = Blue) } },
+            dismissButton = { TextButton(onClick = { newFolder = false }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
+    menuFor?.let { f ->
+        val favs = Store.get(ctx, "fav_local_paths").split("\n")
+            .filter { it.isNotEmpty() }
+        AlertDialog(onDismissRequest = { menuFor = null },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(f.name, color = Ink, maxLines = 2,
+                overflow = TextOverflow.Ellipsis) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text((if (f.isDirectory) t("Carpeta", "Folder")
+                      else fmtSize(f.length())) + " · " +
+                    fmtDate(f.lastModified()), color = Muted, fontSize = 13.sp)
+                if (!f.isDirectory) {
+                    MenuItem(t("Abrir", "Open")) { menuFor = null; openFile(f) }
+                    MenuItem(t("Compartir", "Share")) {
+                        menuFor = null
+                        val uri = FileProvider.getUriForFile(ctx,
+                            ctx.packageName + ".files", f)
+                        ctx.startActivity(Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = mimeOf(f)
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }, f.name))
+                    }
+                    MenuItem(t("Subir a la nube cifrado",
+                        "Upload to cloud encrypted")) {
+                        menuFor = null
+                        run(t("Subiendo…", "Uploading…"), true) {
+                            val node = Service.uploadFile(ctx, f, f.name,
+                                mimeOf(f), cloudFolderId) { s -> setStatus(s) }
+                            if (Store.getBool(ctx, "keep_mtime", true))
+                                node.modifiedAt = f.lastModified()
+                            catalog.nodes.add(node)
+                            t("Subido a la nube: ${f.name}",
+                              "Uploaded to cloud: ${f.name}")
+                        }
+                    }
+                }
+                if (f.isDirectory) MenuItem(
+                    if (f.absolutePath in favs)
+                        "★ " + t("Quitar favorito", "Unfavorite")
+                    else "☆ " + t("Favorito", "Favorite")) {
+                    val next = if (f.absolutePath in favs)
+                        favs.filter { it != f.absolutePath }
+                    else favs + f.absolutePath
+                    Store.put(ctx, "fav_local_paths", next.joinToString("\n"))
+                    menuFor = null; prefsChanged()
+                    Toast.makeText(ctx, t("Favoritos guardados",
+                        "Favorites saved"), Toast.LENGTH_SHORT).show()
+                }
+                MenuItem(t("Renombrar", "Rename")) {
+                    menuFor = null; renameFor = f }
+                MenuItem(t("Borrar", "Delete")) {
+                    menuFor = null; deleteFor = f }
+            } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { menuFor = null }) {
+                Text(t("Cerrar", "Close"), color = Blue) } })
+    }
+    renameFor?.let { f ->
+        var name by remember(f.absolutePath) { mutableStateOf(f.name) }
+        AlertDialog(onDismissRequest = { renameFor = null },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Renombrar", "Rename"), color = Ink) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = {
+                if (name.isNotBlank()) {
+                    val dest = File(f.parentFile, name.trim())
+                    val lm = f.lastModified()
+                    if (f.renameTo(dest) &&
+                        Store.getBool(ctx, "keep_mtime", true))
+                        dest.setLastModified(lm)
+                    tick++
+                }
+                renameFor = null
+            }) { Text(t("Guardar", "Save"), color = Blue) } },
+            dismissButton = { TextButton(onClick = { renameFor = null }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
+    deleteFor?.let { f ->
+        AlertDialog(onDismissRequest = { deleteFor = null },
+            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
+            title = { Text(t("Borrar definitivamente", "Delete permanently"),
+                color = Ink) },
+            text = { Text(t("Se borrará ${f.name} del dispositivo. " +
+                    "No se puede deshacer.",
+                    "${f.name} will be deleted from the device. " +
+                    "This cannot be undone."), color = Ink) },
+            confirmButton = { TextButton(onClick = {
+                f.deleteRecursively(); tick++; deleteFor = null
+            }) { Text(t("Borrar", "Delete"), color = Blue) } },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) {
+                Text(t("Cancelar", "Cancel"), color = Blue) } })
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilesScreen(
@@ -1206,7 +1888,9 @@ private fun FilesScreen(
     activeChat: Long = 0, selectStorage: (Long) -> Unit = {},
     onlyFavorites: Boolean = false, initialQuery: String = "",
     sync: () -> Unit = {}, goSettings: () -> Unit = {},
-    onPlay: (Node, List<Node>) -> Unit = { _, _ -> }
+    onPlay: (Node, List<Node>) -> Unit = { _, _ -> },
+    dark: Boolean = false, setDark: (Boolean) -> Unit = {},
+    prefsChanged: () -> Unit = {}, prefsTick: Int = 0
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf(initialQuery) }
@@ -1226,10 +1910,20 @@ private fun FilesScreen(
             Store.putInt(ctx, "cell_size", next)
         }
     }
+    var columns by remember { mutableIntStateOf(Store.getInt(ctx, "columns", 0)) }
+    var showHidden by remember { mutableStateOf(Store.getBool(ctx, "show_hidden", false)) }
+    LaunchedEffect(prefsTick) {
+        columns = Store.getInt(ctx, "columns", 0)
+        showHidden = Store.getBool(ctx, "show_hidden", false)
+        if (columns > 0) grid = true
+    }
+    fun touch(n: Node) {
+        if (!Store.getBool(ctx, "keep_mtime", true))
+            n.modifiedAt = System.currentTimeMillis()
+    }
     var showSort by remember { mutableStateOf(false) }
     var showView by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
-    var showDots by remember { mutableStateOf(false) }
     var favOnly by remember { mutableStateOf(onlyFavorites) }
     // Vista y orden por carpeta (Fossify: «Solo para esta carpeta»).
     LaunchedEffect(currentId) {
@@ -1310,13 +2004,23 @@ private fun FilesScreen(
                 val node = Service.upload(ctx, uri, name, size, mime, currentId) { s ->
                     setStatus(s)
                 }
+                if (Store.getBool(ctx, "keep_mtime", true)) {
+                    ctx.contentResolver.query(uri,
+                        arrayOf("last_modified"), null, null, null)?.use { c ->
+                        if (c.moveToFirst() && !c.isNull(0)) {
+                            val lm = c.getLong(0)
+                            if (lm > 0) node.modifiedAt = lm
+                        }
+                    }
+                }
                 catalog.nodes.add(node); count++
             }
             t("$count archivo(s) subido(s) cifrado(s)", "$count file(s) uploaded encrypted")
         }
     }
 
-    BackHandler(enabled = currentId != "root" || selecting || showTrash) {
+    BackHandler(enabled = activeChat != -1L &&
+        (currentId != "root" || selecting || showTrash)) {
         when {
             selecting -> { selecting = false; selected.clear() }
             showTrash -> setTrash(false)
@@ -1325,14 +2029,15 @@ private fun FilesScreen(
     }
 
     val children = remember(catalog, currentId, query, sort, sortAsc,
-        sortNumeric, showTrash, refresh, activeChat, favOnly) {
+        sortNumeric, showTrash, refresh, activeChat, favOnly, showHidden) {
         var list = if (showTrash) catalog.nodes.filter { it.trashed }
             else if (favOnly) catalog.nodes.filter {
                 !it.trashed && it.favorite }
             else if (query.isNotBlank()) catalog.nodes.filter {
                 !it.trashed && it.name.contains(query, ignoreCase = true) }
             else catalog.nodes.filter { it.parentId == currentId && !it.trashed }
-        if (activeChat != 0L) list = list.filter {
+        if (!showHidden) list = list.filter { !isHiddenName(it.name) }
+        if (activeChat != 0L && activeChat != -1L) list = list.filter {
             belongsTo(catalog, it, activeChat) }
         val cmp = Comparator<Node> { a, b ->
             if (a.isDir != b.isDir) return@Comparator if (a.isDir) -1 else 1
@@ -1357,7 +2062,7 @@ private fun FilesScreen(
         FossifySearchBar(query.trimStart(), { query = it },
             onSort = { showSort = true },
             onStar = { favOnly = !favOnly }, starActive = favOnly,
-            onDots = { showDots = true })
+            onDots = { fossifyOptionsRequest++ })
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -1395,7 +2100,11 @@ private fun FilesScreen(
                 Text(t("Salir", "Exit")) }
         }
         Spacer(Modifier.height(6.dp))
-        if (children.isEmpty()) {
+        if (activeChat == -1L && !showTrash && !favOnly) {
+            LocalFilesArea(catalog, currentId, query, sort, sortAsc,
+                sortNumeric, grid, columns, cellSize, { pinch(it) },
+                showHidden, refresh, busy, run, setStatus, prefsChanged)
+        } else if (children.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (showTrash) t("Papelera vacía", "Trash is empty")
                      else t("Carpeta vacía. Sube un archivo o crea una carpeta.",
@@ -1403,7 +2112,9 @@ private fun FilesScreen(
                     color = Muted)
             }
         } else if (grid) {
-            LazyVerticalGrid(GridCells.Adaptive(cellSize.dp),
+            PullRefresh(Store.getBool(ctx, "pull_refresh", true), busy, sync) {
+            LazyVerticalGrid(if (columns > 0) GridCells.Fixed(columns)
+                else GridCells.Adaptive(cellSize.dp),
                 Modifier.fillMaxSize().pinchZoom { pinch(it) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1434,7 +2145,9 @@ private fun FilesScreen(
                     }
                 }
             }
+            }
         } else {
+            PullRefresh(Store.getBool(ctx, "pull_refresh", true), busy, sync) {
             LazyColumn(Modifier.fillMaxSize().pinchZoom { pinch(it) },
                 contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(children, key = { it.id }) { n ->
@@ -1476,9 +2189,10 @@ private fun FilesScreen(
 
                 }
             }
+            }
         }
     }
-    Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
+    if (activeChat != -1L) Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)
         .size(64.dp).shadow(6.dp, RoundedCornerShape(18.dp))
         .clip(RoundedCornerShape(18.dp)).background(Blue)
         .clickable { showPlus = true }, contentAlignment = Alignment.Center) {
@@ -1508,27 +2222,18 @@ private fun FilesScreen(
             dismissButton = { TextButton(onClick = { showPlus = false }) {
                 Text(t("Cancelar", "Cancel")) } })
     }
-    if (showDots) {
-        AlertDialog(onDismissRequest = { showDots = false },
-            containerColor = FossifyDialog, shape = RoundedCornerShape(28.dp),
-            title = { Text(t("Opciones", "Options")) },
-            text = { Column {
-                MenuItem(t("Vista: cuadrícula / lista", "View: grid / list")) {
-                    showDots = false; showView = true }
-                MenuItem(t("Ordenar por…", "Sort by…")) {
-                    showDots = false; showSort = true }
-                MenuItem(t("Favoritos", "Favorites")) {
-                    showDots = false; favOnly = true; setTrash(false) }
-                MenuItem(t("Papelera", "Trash")) {
-                    showDots = false; setTrash(true) }
-                MenuItem(t("Sincronizar wdcat", "Sync wdcat")) {
-                    showDots = false; sync() }
-                MenuItem(t("Almacenamiento y ajustes", "Storage and settings")) {
-                    showDots = false; goSettings() }
-            } },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showDots = false }) {
-                Text(t("Cancelar", "Cancel")) } })
+    FossifyOptions(catalog, dark, setDark, prefsChanged, run,
+        openCloudFolder = { id ->
+            setTrash(false); favOnly = false; setCurrent(id)
+            if (activeChat == -1L) selectStorage(0) },
+        openLocalFolder = { path ->
+            Store.put(ctx, "local_path", path); selectStorage(-1) },
+        goSettings = goSettings, sync = sync,
+        showFavorites = { favOnly = true; setTrash(false) },
+        showTrash = { setTrash(true) }) {
+        MenuItem(t("Vista: cuadrícula / lista", "View: grid / list")) {
+            showView = true }
+        MenuItem(t("Ordenar por…", "Sort by…")) { showSort = true }
     }
     if (showView) {
         var tmpGrid by remember { mutableStateOf(grid) }
@@ -1663,7 +2368,7 @@ private fun FilesScreen(
             confirmButton = {
                 TextButton(onClick = {
                     if (name.isNotBlank()) {
-                        n.name = name.trim(); n.modifiedAt = System.currentTimeMillis()
+                        n.name = name.trim(); touch(n)
                         run(t("Guardando…", "Saving…"), true) {
                             t("Renombrado", "Renamed") }
                     }
@@ -1686,8 +2391,7 @@ private fun FilesScreen(
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     item {
                         TextButton(onClick = {
-                            moving.forEach { it.parentId = "root"
-                                it.modifiedAt = System.currentTimeMillis() }
+                            moving.forEach { it.parentId = "root"; touch(it) }
                             moveFor = null; selecting = false; selected.clear()
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Movido a Mi nube", "Moved to My cloud") }
@@ -1695,8 +2399,7 @@ private fun FilesScreen(
                     }
                     items(dests, key = { it.id }) { d ->
                         TextButton(onClick = {
-                            moving.forEach { it.parentId = d.id
-                                it.modifiedAt = System.currentTimeMillis() }
+                            moving.forEach { it.parentId = d.id; touch(it) }
                             moveFor = null; selecting = false; selected.clear()
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Movido a ${d.name}", "Moved to ${d.name}") }
@@ -1749,6 +2452,9 @@ private fun FilesScreen(
                                     Environment.DIRECTORY_DOWNLOADS)
                                 val out = File(dir, n.name)
                                 Service.download(ctx, n, out) { s -> setStatus(s) }
+                                if (Store.getBool(ctx, "keep_mtime", true) &&
+                                    n.modifiedAt > 0)
+                                    out.setLastModified(n.modifiedAt)
                                 t("Guardado en Descargas/${n.name}",
                                     "Saved to Downloads/${n.name}")
                             }
@@ -1793,19 +2499,19 @@ private fun FilesScreen(
                             menuFor = null; moveFor = listOf(n) }
                         MenuItem(if (n.favorite) "★ " + t("Quitar favorito", "Unfavorite")
                                  else "☆ " + t("Favorito", "Favorite")) {
-                            n.favorite = !n.favorite; menuFor = null
+                            n.favorite = !n.favorite; touch(n); menuFor = null
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Guardado", "Saved") }
                         }
                         MenuItem("🗑️ " + t("Mover a la papelera", "Move to trash")) {
-                            (listOf(n) + descendants(n.id)).forEach { it.trashed = true }
+                            (listOf(n) + descendants(n.id)).forEach { it.trashed = true; touch(it) }
                             menuFor = null
                             run(t("Guardando…", "Saving…"), true) {
                                 t("En la papelera", "In trash") }
                         }
                     } else {
                         MenuItem("♻️ " + t("Restaurar", "Restore")) {
-                            (listOf(n) + descendants(n.id)).forEach { it.trashed = false }
+                            (listOf(n) + descendants(n.id)).forEach { it.trashed = false; touch(it) }
                             menuFor = null
                             run(t("Guardando…", "Saving…"), true) {
                                 t("Restaurado", "Restored") }
