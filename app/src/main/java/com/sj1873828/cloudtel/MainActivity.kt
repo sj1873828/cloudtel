@@ -472,7 +472,7 @@ private fun Root() {
         currentId = "root"; showTrash = false; refresh++
     }
     Column(Modifier.fillMaxSize().background(IosBg).statusBarsPadding()) {
-        if (status.isNotEmpty()) Row(Modifier.fillMaxWidth()
+        Row(Modifier.fillMaxWidth().height(36.dp)
             .background(CardBg).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (busy) { CircularProgressIndicator(Modifier.size(16.dp), color = Blue)
@@ -512,12 +512,12 @@ private fun Root() {
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    true, homeQuery)
+                    true, homeQuery, { sync() })
                 else -> FilesScreen(catalog, currentId, { currentId = it },
                     showTrash, { showTrash = it }, refresh, busy,
                     { label, publish, block -> run(label, publish, block) },
                     { m -> status = m }, activeChat, { selectStorage(it) },
-                    false, homeQuery)
+                    false, homeQuery, { sync() })
             }
         }
         HorizontalDivider(color = IosSep, thickness = 0.5.dp)
@@ -541,6 +541,17 @@ private fun Root() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SyncRoundButton(busy: Boolean, sync: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+        .background(Color(0xFFE3EEFD))
+        .clickable(enabled = !busy) { sync() },
+        contentAlignment = Alignment.Center) {
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Blue)
+        else SfIcon("sync", Blue, 22)
     }
 }
 
@@ -653,10 +664,10 @@ private fun HomeScreen(
     }
     val recents = files.sortedByDescending { it.modifiedAt }.take(5)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 14.dp)) {
+                modifier = Modifier.padding(top = 8.dp)) {
                 CloudLogo(52)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -681,6 +692,8 @@ private fun HomeScreen(
                         color = Muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
+                SyncRoundButton(busy, sync)
+                Spacer(Modifier.width(8.dp))
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                     .background(Color(0xFFE3EEFD)).clickable { plusMenu = true },
                     contentAlignment = Alignment.Center) {
@@ -805,7 +818,8 @@ private fun FilesScreen(
     showTrash: Boolean, setTrash: (Boolean) -> Unit, refresh: Int, busy: Boolean,
     run: (String, Boolean, suspend () -> String) -> Unit, setStatus: (String) -> Unit,
     activeChat: Long = 0, selectStorage: (Long) -> Unit = {},
-    onlyFavorites: Boolean = false, initialQuery: String = ""
+    onlyFavorites: Boolean = false, initialQuery: String = "",
+    sync: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf(initialQuery) }
@@ -910,7 +924,7 @@ private fun FilesScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 14.dp)) {
+            modifier = Modifier.padding(top = 8.dp)) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                 .background(LilacBg), contentAlignment = Alignment.Center) {
                 SfIcon("person", Lilac, 24) }
@@ -919,6 +933,8 @@ private fun FilesScreen(
                  else t("Archivos", "Files"), fontSize = 34.sp, letterSpacing = (-0.5).sp,
                 fontWeight = FontWeight.Bold, color = Ink,
                 modifier = Modifier.weight(1f))
+            SyncRoundButton(busy, sync)
+            Spacer(Modifier.width(8.dp))
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
                 .background(Color(0xFFE3EEFD))
                 .clickable { query = if (query.isEmpty()) " " else "" },
