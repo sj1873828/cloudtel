@@ -23,6 +23,21 @@ subcarpetas y archivos como en una nube normal.
 - Carpetas virtuales: crear, renombrar, mover, favoritos, buscar, ordenar
   (nombre/fecha/tamaño), vista lista/iconos, selección múltiple y papelera
   virtual (borrar definitivamente elimina los trozos de Telegram).
+- Importación de copia corregida (1.0.12): importar
+  `.cloudtel`, `.mediatel` o `.wdfotos` ya no se queda en
+  «Importando». El histórico de la copia se salta en streaming
+  sin cargarlo en memoria (antes se cargaba entero y podía
+  colgar o cerrar la app), se validan antes canales, teléfono,
+  contraseñas, api_id/api_hash y sesión, se aplican los
+  canales guardados de las tres apps (incluidos canal destino
+  y almacenamientos Telegram de wdFotos) y se verifica
+  releyendo lo guardado; el resumen dice qué quedó importado.
+  La lectura del wdcat va con tiempo límite de 75 s: si tarda,
+  la configuración queda importada y se avisa para sincronizar,
+  sin bloquear. Contraseña incorrecta o archivo no reconocido:
+  error claro y no se toca nada. Abajo en Ajustes se muestra
+  la versión real del paquete instalado (versionName y
+  versionCode del APK), nunca un texto fijo.
 - Copiar y sincronizar carpetas (1.0.11): en el almacenamiento
   interno, el menú ⋮ de un directorio ofrece **«Copiar a la nube
   de Telegram»**, eligiendo la carpeta de destino en la nube y
@@ -195,7 +210,9 @@ En Ajustes, **Exportar copia** e **Importar copia**, igual que mediatel:
   y configuración. Si el canal no tiene wdcat, lo crea vacío; si
   no descifra, avisa y no usa el historial de la copia.
   **Acepta copias `.cloudtel`, `.mediatel` y `.wdfotos`** con la
-  misma contraseña.
+  misma contraseña (1.0.12: importación en streaming sin
+  cargar el histórico, canales/teléfono/contraseñas/sesión
+  verificados tras aplicar y wdcat con tiempo límite).
 - Formato: mismo contenedor que mediatel, zip cifrado entero con
   **WDF1** (AES-256-GCM, PBKDF2 120.000) en streaming, con
   `meta.json` (ajustes, canales y secretos, con
